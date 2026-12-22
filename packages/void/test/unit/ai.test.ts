@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
 declare module 'void/routes' {
   interface RouteMap {
@@ -154,7 +154,13 @@ describe('runtime ai', () => {
     vi.resetModules();
     const { envContext } = await import('../../src/runtime/env/raw.ts');
     const { ai } = await import('../../src/runtime/ai/index.ts');
+    const { setErrorHandler } = await import('../../src/runtime/error-handler.ts');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => setErrorHandler(null));
     const controller = new AbortController();
+    const failure = new Error('upstream reset');
     let pulls = 0;
     vi.stubGlobal(
       'fetch',
@@ -166,7 +172,7 @@ describe('runtime ai', () => {
                 if (pulls++ === 0) {
                   stream.enqueue(new TextEncoder().encode('data: {"a":1}\n\n'));
                 } else {
-                  stream.error(new Error('upstream reset'));
+                  stream.error(failure);
                 }
               },
             }),
@@ -188,6 +194,8 @@ describe('runtime ai', () => {
       expect(text).toContain('data: {"a":1}');
       expect(text).toContain('event: void:error');
     });
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
+    expect(log).toHaveBeenCalledWith('void/ai: the generation failed.', failure);
   });
 
   it.each(['http', 'service'] as const)(
@@ -196,6 +204,10 @@ describe('runtime ai', () => {
       vi.resetModules();
       const { envContext } = await import('../../src/runtime/env/raw.ts');
       const { ai } = await import('../../src/runtime/ai/index.ts');
+      const { setErrorHandler } = await import('../../src/runtime/error-handler.ts');
+      const handler = vi.fn();
+      setErrorHandler(handler);
+      onTestFinished(() => setErrorHandler(null));
       const controller = new AbortController();
       const request = vi.fn(async (_url: string, init: RequestInit) => {
         expect(init.signal).toBe(controller.signal);
@@ -239,6 +251,7 @@ describe('runtime ai', () => {
         expect(await reader.read()).toEqual({ done: true, value: undefined });
       });
       expect(request).toHaveBeenCalledOnce();
+      expect(handler).not.toHaveBeenCalled();
     },
   );
 

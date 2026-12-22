@@ -170,7 +170,7 @@ describe('void/image', () => {
       },
     });
     await expect(response.arrayBuffer()).rejects.toThrow();
-    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'image' });
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
   });
 
   it('does not start a render if the body is cancelled before reading', async () => {

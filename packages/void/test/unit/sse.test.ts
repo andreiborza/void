@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
+import { setErrorHandler } from '../../src/runtime/error-handler.ts';
+import { UsageLimit } from '../../src/runtime/limits/index.ts';
 import { connectEventStream } from '../../src/runtime/sse/client.ts';
 import {
   eventStream,
@@ -117,6 +119,43 @@ describe('eventStream', () => {
     await stream.closed;
     expect(stream.signal.aborted).toBe(true);
     await expect(response.text()).rejects.toThrow('cancelled');
+  });
+
+  it('reports a failed callback, but not a usage limit or a visitor who left', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => {
+      setErrorHandler(null);
+      vi.restoreAllMocks();
+    });
+    const failWith = (error: Error) =>
+      eventStream(
+        async () => {
+          throw error;
+        },
+        { keepAlive: false },
+      ).text();
+
+    const limit = new UsageLimit({ resource: 'ai', reason: 'rate_limit', message: 'Slow down' });
+    await expect(failWith(limit)).rejects.toThrow();
+    let settled: Promise<void> | undefined;
+    const left = eventStream(
+      (stream) => {
+        settled = stream.closed.then(() => {
+          throw new Error('query cancelled');
+        });
+        return settled;
+      },
+      { keepAlive: false },
+    );
+    await left.body?.cancel();
+    await expect(settled).rejects.toThrow('query cancelled');
+    expect(handler).not.toHaveBeenCalled();
+
+    const failure = new Error('query failed');
+    await expect(failWith(failure)).rejects.toThrow();
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
   });
 
   it('sends an event without a data line for data set to undefined', async () => {

@@ -1,3 +1,5 @@
+import { reportStreamError } from '../stream-error.ts';
+
 export type SseMessage = {
   data?: unknown;
   event?: string | undefined;
@@ -108,6 +110,7 @@ export function eventStream(
   const keepAlive = normalizeKeepAlive(options.keepAlive);
   let keepAliveTimer: ReturnType<typeof setInterval> | undefined;
   let closedOnce = false;
+  let visitorLeft = false;
   let closeResolve: () => void;
   const closed = new Promise<void>((resolve) => {
     closeResolve = resolve;
@@ -143,6 +146,7 @@ export function eventStream(
   }
 
   function abort(): void {
+    visitorLeft = true;
     void fail(options.signal?.reason ?? new SseStreamClosedError());
   }
 
@@ -153,6 +157,7 @@ export function eventStream(
     try {
       await writer.write(encoder.encode(text));
     } catch {
+      visitorLeft = true;
       await close();
       throw new SseStreamClosedError();
     }
@@ -171,6 +176,7 @@ export function eventStream(
   };
 
   writer.closed.catch(() => {
+    visitorLeft = true;
     void close();
   });
 
@@ -192,6 +198,10 @@ export function eventStream(
         await start(stream);
         await close();
       } catch (error) {
+        // Sending to a closed stream is how the callback notices that the visitor left.
+        if (!visitorLeft && !(error instanceof SseStreamClosedError)) {
+          reportStreamError('void/sse: the eventStream() callback failed.', error);
+        }
         await fail(error);
       }
     })();

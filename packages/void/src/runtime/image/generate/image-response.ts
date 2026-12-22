@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { reportError } from '../../error-handler.ts';
+import { reportStreamError } from '../../stream-error.ts';
 import { prepareImageInput } from './input.ts';
 import { renderImage, resolveOgImageOptions } from './render-image.ts';
 import type { RenderOgImageOptions } from './render-image.ts';
@@ -43,10 +43,8 @@ export class ImageResponse<
     super(
       lazyImageBody(
         () => inRequestScope(() => renderImage(input, imageOptions)),
-        (error) => {
-          console.error('void/image: failed to render the image.', error);
-          inRequestScope(() => reportError(error, { source: 'image' }));
-        },
+        (error) =>
+          inRequestScope(() => reportStreamError('void/image: failed to render the image.', error)),
       ),
       { status, statusText, headers },
     );

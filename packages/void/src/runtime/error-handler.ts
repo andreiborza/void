@@ -9,12 +9,18 @@ export type ErrorContext =
       /** The id that the error page and Void's log line show. */
       errorId: string;
     }
-  /** A deferred prop or a streamed render failed after the response had started. */
-  | { source: 'stream'; request: Request; errorId: string }
+  /**
+   * A response body failed after the response had started: a deferred prop, a streamed render, or
+   * a body from a helper such as `eventStream()`, `ai.stream()` or `ImageResponse`.
+   */
+  | {
+      source: 'stream';
+      /** Set for a page. A helper doesn't know which request its response answers. */
+      request?: Request;
+      errorId?: string;
+    }
   /** A `void/live` connection or control request failed. */
   | { source: 'live'; request: Request }
-  /** An image from `void/image` failed to render. */
-  | { source: 'image' }
   /** A queue consumer threw, and the batch is retried. */
   | {
       source: 'queue';
