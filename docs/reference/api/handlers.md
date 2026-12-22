@@ -355,7 +355,8 @@ export default defineErrorHandler(async (error, context) => {
 
 `errorId` is the id that the [error page and the log](../../guide/pages-routing/errors.md#error-reports) show.
 
-- The handler runs in the request or event that failed, so `requestLocal()` values are available. Void waits for a promise it returns, as with `waitUntil()`, but never delays the response.
+- The handler runs in the request or event that failed, so `requestLocal()` values are available. Void keeps the event alive for a promise it returns, as with `waitUntil()`, and responds without waiting for it. Code before the first `await` runs before the response, so keep it short.
+- On native Cloudflare, a failed queue batch ends, and is retried, only after that promise settles. Add the [`queue_consumer_no_wait_for_wait_until`](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) compatibility flag to end it right away.
 - It can't change the response, and Void still logs the error. If the handler itself fails, Void logs that too.
 - Expected responses, such as an `HTTPException` or `c.notFound()`, aren't errors here.
 - Errors that Void passes on aren't either: a failed cron job, email handler, Workflow or Durable Object method throws to the platform.
