@@ -220,8 +220,9 @@ it('sends a failed cron job from a Node script before scheduled() rejects', asyn
     'crons/report.ts': `import { requestLocal } from 'void';
 export const cron = '0 * * * *';
 export const run = requestLocal(() => ({ id: 'none' }));
-export default async () => {
-  run.get().id = 'run-1';
+export default async (controller, env, ctx) => {
+  controller.noRetry();
+  ctx.waitUntil(Promise.resolve().then(() => { run.get().id = env.RUN_ID; }));
   throw new Error('cron failed');
 };
 `,
@@ -238,7 +239,11 @@ await scheduled({ cron: '0 * * * *', scheduledTime: Date.now() }).catch(() => pr
   await linkNodeServer(root);
   await execFileAsync('vp', ['run', 'build'], { cwd: root, stdio: 'pipe' });
 
-  const job = await spawnAsync(process.execPath, ['job.mjs'], { cwd: root, encoding: 'utf8' });
+  const job = await spawnAsync(process.execPath, ['job.mjs'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, RUN_ID: 'run-1' },
+  });
   expect(job.status, job.stderr).toBe(3);
   expect(JSON.parse(job.stdout.replace('reported ', ''))).toEqual({
     source: 'cron',

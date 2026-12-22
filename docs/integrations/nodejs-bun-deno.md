@@ -139,6 +139,8 @@ await scheduled({ cron: '0 * * * *', scheduledTime: Date.now() });
 
 It runs each job that exports this cron expression, and rejects if one fails. It settles after the jobs' `waitUntil()` work and [`error.handler.ts`](../reference/api/handlers.md#defineerrorhandler-handler), so a script can exit then.
 
+A job gets `process.env` as `env`, and a `ctx` whose `waitUntil()` works like the one from `void`. To pass your own, call `scheduled(controller, env, ctx)`.
+
 ### No inbound email
 
 [Inbound email handlers](../guide/email/receiving.md#inbound) and `sendEmail` require Cloudflare. Use an external mail provider on other targets.

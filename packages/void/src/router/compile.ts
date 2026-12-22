@@ -304,7 +304,7 @@ export function compileRouteTable(
   }
   if (options.nodeTarget) {
     lines.push(
-      `import { withNodeRequest as __withNodeRequest, withNodeJob as __withNodeJob, serveNodeRequest as __serveNodeRequest } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
+      `import { withNodeRequest as __withNodeRequest, runNodeJob as __runNodeJob, serveNodeRequest as __serveNodeRequest } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
       `const withRuntimeEnv = (_env, fn) => __withNodeRequest(fn);`,
       // The built Node server and the Node dev server both enter through here.
       ...(options.appCalls
@@ -787,7 +787,7 @@ export function compileRouteTable(
       ...(options.nodeTarget
         ? [
             'export function scheduled(controller, env, ctx) {',
-            '  return __withNodeJob(() => __runScheduled(controller, env, ctx));',
+            '  return __runNodeJob(__runScheduled, controller, env, ctx);',
             '}',
           ]
         : []),
