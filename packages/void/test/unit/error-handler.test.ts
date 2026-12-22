@@ -45,7 +45,9 @@ describe('error handler', () => {
     await withRuntimeEnv({}, async () => {
       for (const error of [
         reason,
-        new Error(reason, { cause: reason }),
+        new Error(reason),
+        // Void's `fetch()`, when the visitor leaves during the call.
+        new Error('[GET] "/api/stats": <no response> Error: aborted', { cause: reason }),
         new Error('aborted'),
         new DOMException('Stopped', 'AbortError'),
         // The abort errors of Anthropic's and OpenAI's SDKs.

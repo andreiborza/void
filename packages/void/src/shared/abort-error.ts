@@ -8,8 +8,8 @@ export function isAbortError(error: unknown): boolean {
 }
 
 /**
- * Whether `error` only says that `signal` was aborted. Hono wraps a thrown value that isn't an
- * `Error`, so the cause counts too.
+ * Whether `error` only says that `signal` was aborted. The cause counts too: Void's `fetch()` rejects
+ * with an error of its own around the reason, and Hono wraps a thrown value that isn't an `Error`.
  */
 export function isAbortOf(signal: AbortSignal, error: unknown): boolean {
   if (!signal.aborted) {
