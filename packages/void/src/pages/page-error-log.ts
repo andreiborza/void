@@ -1,4 +1,5 @@
 import { logger } from '../runtime/log/index.ts';
+import { reportError } from '../runtime/on-error.ts';
 import { requestPageErrorId } from './page-error.ts';
 import type { PageError } from './types.ts';
 
@@ -8,12 +9,15 @@ export function logPageError(
   status: number,
   error: unknown,
   message = 'page request failed',
+  source: 'request' | 'stream' = 'request',
 ): void {
+  const errorId = requestPageErrorId(request);
   logger.error(message, {
-    id: requestPageErrorId(request),
+    id: errorId,
     origin: 'server' satisfies PageError['origin'],
     status,
     path: new URL(request.url).pathname,
     error,
   });
+  reportError(error, { source, request, errorId });
 }

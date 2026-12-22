@@ -162,7 +162,7 @@ export async function renderReactPage({
         return DEFERRED_SHELL_DIGEST;
       }
       if (shellSent) {
-        logPageError(request, 500, error, 'streamed render failed');
+        logPageError(request, 500, error, 'streamed render failed', 'stream');
         return;
       }
       shellError ??= { error };

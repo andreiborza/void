@@ -973,7 +973,7 @@ function deferredRejection(c: CloudContext, err: unknown, dev: boolean): Deferre
   if (isPageResponseError(err)) {
     return { error, ...(isRecoverableHttpException(err) && { status: err.status }) };
   }
-  logPageError(c.req.raw, 500, err, 'deferred prop failed');
+  logPageError(c.req.raw, 500, err, 'deferred prop failed', 'stream');
   return { error: dev ? error : 'Internal Server Error' };
 }
 

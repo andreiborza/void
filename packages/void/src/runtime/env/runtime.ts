@@ -20,6 +20,9 @@ import type { RuntimeEnv } from './raw.ts';
 
 export type { RuntimeEnv };
 
+/** @internal Generated framework Workers report what they catch. */
+export { reportError } from '../on-error.ts';
+
 /** @internal Reuse a resource only within the current runtime request. */
 export function getRuntimeRequestResource<T>(
   key: object,

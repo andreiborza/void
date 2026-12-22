@@ -8,6 +8,7 @@
  * read the same store through `globalThis`, so that module never imports this one.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { reportError } from './on-error.ts';
 import { REQUEST_SCOPE_SYMBOL } from './request-local.ts';
 import type { RequestLocal, RequestScopeView } from './request-local.ts';
 import { isPrerender } from './routing/prerender-context.ts';
@@ -63,6 +64,7 @@ function trackBackgroundWork(scope: RuntimeRequestScope, promise: Promise<unknow
         return;
       }
       console.error('[void] waitUntil() work failed:', error);
+      reportError(error, { source: 'waitUntil' });
     },
   );
   scope.background.add(work);

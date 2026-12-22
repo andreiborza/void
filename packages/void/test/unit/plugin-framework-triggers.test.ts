@@ -17,6 +17,7 @@ import {
   nitroDevTriggerInjectPlugin,
 } from '../../src/plugin-framework-triggers.ts';
 import type { QueueBatch } from '../../src/runtime/handler/index.ts';
+import { onError } from '../../src/runtime/handler/index.ts';
 
 const tempDirs: Array<string> = [];
 
@@ -268,6 +269,8 @@ export default (controller, env) => env.run();`,
           batch.ackAll();
         }),
       };
+      const listener = vi.fn();
+      const stop = onError(listener);
       const response = await handle(
         triggerRequest('queue', {
           queue: 'emails',
@@ -280,6 +283,7 @@ export default (controller, env) => env.run();`,
         }),
         env,
       );
+      stop();
       expect(response?.status).toBe(200);
       expect(await response?.json()).toEqual({
         ok: outcome === 'success',
@@ -294,6 +298,10 @@ export default (controller, env) => env.run();`,
         expect(errorLog).not.toHaveBeenCalled();
       } else {
         expect(errorLog).toHaveBeenCalledExactlyOnceWith('[void] queue handler threw:', failure);
+        expect(listener).toHaveBeenCalledExactlyOnceWith(failure, {
+          source: 'queue',
+          queue: 'emails',
+        });
       }
     },
   );

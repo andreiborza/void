@@ -30,6 +30,7 @@ import {
   selectBundledEntryFilename,
 } from '../../src/cli/wrapper.ts';
 import type { WrapperFeatures } from '../../src/cli/wrapper.ts';
+import { onError } from '../../src/runtime/handler/index.ts';
 import { startFakeMySqlServer } from '../helpers/fake-mysql-server.ts';
 
 const base: WrapperFeatures = {
@@ -570,7 +571,11 @@ describe('generated wrapper queue dispatch', () => {
     expect(env.calls).toEqual([Date.parse('2026-01-01T00:00:00Z')]);
     expect(errorLog).not.toHaveBeenCalled();
     const failure = new Error('after first message');
+    const listener = vi.fn();
+    const stop = onError(listener);
     const failed = await worker.fetch(relayRequest('token'), { ...env, fail: failure }, {});
+    stop();
+    expect(listener).toHaveBeenCalledExactlyOnceWith(failure, { source: 'queue', queue: 'emails' });
     expect(await failed.json()).toEqual({ ok: false, decisions: { one: { action: 'ack' } } });
     expect(errorLog.mock.calls).toHaveLength(1);
     expect(errorLog.mock.calls[0][0]).toBe('[void] Queue handler failed for queue "emails":');

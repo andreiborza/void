@@ -6,6 +6,7 @@ import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { compileRouteTable, compileWorkerEntry } from '../../src/router/compile.ts';
 import type { ScanResult } from '../../src/router/scan.ts';
+import { onError } from '../../src/runtime/handler/index.ts';
 
 const realRuntimeEnv = fileURLToPath(new URL('../../src/runtime/env/runtime.ts', import.meta.url));
 
@@ -225,6 +226,24 @@ export { __processQueue } from "virtual:void-routes";\n`,
       '[void] Queue handler queues/order-emails.ts failed for queue "project-order-emails":',
     );
     expect(errorLog.mock.calls[0][1]).toBe(failure);
+  });
+
+  it("gives a failed handler's own error to an onError() listener from another bundle", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const listener = vi.fn();
+    const stop = onError(listener);
+    const failure = new Error('handler failed');
+    await generated.__processQueue(payload('project-emails'), {
+      calls: [],
+      fail: 'emails',
+      failure,
+    });
+    stop();
+
+    expect(listener).toHaveBeenCalledExactlyOnceWith(failure, {
+      source: 'queue',
+      queue: 'project-emails',
+    });
   });
 
   it('fails a queue file without a default export instead of acking the batch', async () => {
