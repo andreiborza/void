@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { afterEach, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { generateWrapper } from '../../src/cli/wrapper.ts';
 import { compileRouteTable } from '../../src/router/compile.ts';
 
@@ -136,6 +136,10 @@ it.each(['native', 'framework'])(
   async (kind) => {
     let scheduled: Scheduled;
     const reported = vi.fn();
+    vi.stubGlobal('__reported', reported);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     if (kind === 'native') {
       scheduled = compileNativeScheduled(
         '/project/crons',
@@ -175,6 +179,10 @@ it.each(['native', 'framework'])(
           );
         }),
       );
+      await writeFile(
+        join(root, 'error.handler.mjs'),
+        'export default (error, context) => globalThis.__reported(error, context);',
+      );
       await generateWrapper(root, 'index.mjs', root, { queues: [], crons: jobs });
       scheduled = (await import(pathToFileURL(join(root, 'index.mjs')).href)).default.scheduled;
     }
@@ -185,12 +193,10 @@ it.each(['native', 'framework'])(
     env.fail = true;
     await expect(scheduled({ cron: '* * * * *' }, env, {})).rejects.toThrow();
     expect(env.calls.sort()).toEqual(['first', 'second']);
-    if (kind === 'native') {
-      expect(reported).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ message: 'first failed' }),
-        { source: 'cron', cron: '* * * * *', job: 'crons/first.mjs' },
-      );
-    }
+    expect(reported).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: 'first failed' }),
+      { source: 'cron', cron: '* * * * *', job: 'crons/first.mjs' },
+    );
     env.calls = [];
     await scheduled({ cron: '0 2 * * *' }, env, {});
     expect(env.calls).toEqual([]);

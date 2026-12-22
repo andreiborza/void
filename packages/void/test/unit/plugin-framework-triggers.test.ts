@@ -242,6 +242,10 @@ export default (controller, env) => env.run();`,
         join(root, 'queues', 'emails.mjs'),
         'export default (batch, env) => env.consume(batch);',
       );
+      await writeFile(
+        join(root, 'error.handler.mjs'),
+        'export default (error, context) => globalThis.__reported?.(error, context);\n',
+      );
       const handle = await loadDevTrigger(root);
       const failure = new Error('after message decisions');
       const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -268,6 +272,8 @@ export default (controller, env) => env.run();`,
           batch.ackAll();
         }),
       };
+      const reported = vi.fn();
+      vi.stubGlobal('__reported', reported);
       const response = await handle(
         triggerRequest('queue', {
           queue: 'emails',
@@ -280,6 +286,7 @@ export default (controller, env) => env.run();`,
         }),
         env,
       );
+      vi.unstubAllGlobals();
       expect(response?.status).toBe(200);
       expect(await response?.json()).toEqual({
         ok: outcome === 'success',
@@ -294,6 +301,10 @@ export default (controller, env) => env.run();`,
         expect(errorLog).not.toHaveBeenCalled();
       } else {
         expect(errorLog).toHaveBeenCalledExactlyOnceWith('[void] queue handler threw:', failure);
+        expect(reported).toHaveBeenCalledExactlyOnceWith(failure, {
+          source: 'queue',
+          queue: 'emails',
+        });
       }
     },
   );

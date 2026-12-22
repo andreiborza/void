@@ -28,6 +28,8 @@ import { envSchemaPlugin } from './plugin-env-schema.ts';
 import {
   analogDevTriggerInjectPlugin,
   astroDevTriggerInjectPlugin,
+  errorHandlerImports,
+  frameworkErrorHandlerPath,
   frameworkTriggersDispatchPath,
   frameworkTriggersPlugin,
   hasOwnAstroMiddleware,
@@ -38,6 +40,7 @@ import {
   createBareVoidRedirectPlugin,
   createCloudflareBuiltinsExternalPlugin,
 } from './plugin-worker-environment.ts';
+import { readProjectPaths } from './project-paths.ts';
 import { isClientEnvKey } from './shared/env.ts';
 import { injectSvelteKitBuildHooks, injectSvelteKitHooks } from './sveltekit-hooks-transform.ts';
 
@@ -373,6 +376,7 @@ export function createFrameworkPlugins(input: {
   //   one, so the wrapper sends these requests to the generated trigger dispatch before Astro
   //   sees them. A build never imports the dispatch file, which exists only in dev and embeds
   //   the dev-trigger token.
+  let astroDev = false;
   let astroDevTriggers = false;
   const astroServerEntryPlugin: Plugin | undefined =
     detected.name === 'astro'
@@ -398,7 +402,8 @@ export function createFrameworkPlugins(input: {
             },
           },
           configResolved(resolvedConfig) {
-            astroDevTriggers = resolvedConfig.command === 'serve' && hasOwnAstroMiddleware(root);
+            astroDev = resolvedConfig.command === 'serve';
+            astroDevTriggers = astroDev && hasOwnAstroMiddleware(root);
           },
           resolveId: {
             filter: { id: /^@astrojs\/cloudflare\/(?:entrypoints\/server(?:\.js)?|handler)$/ },
@@ -431,6 +436,9 @@ export function createFrameworkPlugins(input: {
                       `import { handleDevTrigger } from ${JSON.stringify(frameworkTriggersDispatchPath(root))};`,
                     ]
                   : []),
+                ...(astroDev
+                  ? [`import ${JSON.stringify(frameworkErrorHandlerPath(root))};`]
+                  : errorHandlerImports(root, envModuleFile)),
               ];
               const callOriginal = wrapsHandle
                 ? 'original(request, env, ctx)'
@@ -508,7 +516,12 @@ ${wrapped}
               ],
             },
             handler(code, id) {
-              return injectSvelteKitBuildHooks(code, id, envModuleFile);
+              return injectSvelteKitBuildHooks(
+                code,
+                id,
+                envModuleFile,
+                readProjectPaths(root).errorHandler,
+              );
             },
           },
         }

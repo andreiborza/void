@@ -38,11 +38,15 @@ export function injectSvelteKitBuildHooks(
   code: string,
   id: string,
   envModule: string,
+  errorHandler?: string,
 ): HooksTransform | undefined {
   return editGetHooks(
     code,
     id,
-    `\n  const { withFrameworkRequest } = await import(${JSON.stringify(envModule)});`,
+    `\n  const { withFrameworkRequest, setErrorHandler: __voidSetErrorHandler } = await import(${JSON.stringify(envModule)});` +
+      (errorHandler
+        ? `\n  __voidSetErrorHandler((await import(${JSON.stringify(errorHandler)})).default);`
+        : ''),
     `const __origHandle = handle ?? (({ event, resolve }) => resolve(event));\n` +
       `  handle = async ({ event, resolve }) => {\n` +
       // Kit 3's adapter passes no platform. In workerd, its module has the env and this
