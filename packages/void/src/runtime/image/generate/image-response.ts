@@ -1,4 +1,5 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { captureAsyncContext } from '../../async-context.ts';
+import { reportStreamError } from '../../error-handler.ts';
 import { prepareImageInput } from './input.ts';
 import { renderImage, resolveOgImageOptions } from './render-image.ts';
 import type { RenderOgImageOptions } from './render-image.ts';
@@ -38,15 +39,18 @@ export class ImageResponse<
 
     // The body is read after the handler returns. Rendering in the constructor's
     // async context keeps the request's env, user and database for components.
-    const inRequestScope = AsyncLocalStorage.snapshot();
+    const inRequestScope = captureAsyncContext();
     super(
-      lazyImageBody(() => inRequestScope(() => renderImage(input, imageOptions))),
+      lazyImageBody(() => renderImage(input, imageOptions), inRequestScope),
       { status, statusText, headers },
     );
   }
 }
 
-function lazyImageBody(render: () => Promise<Uint8Array>): ReadableStream<Uint8Array> {
+function lazyImageBody(
+  render: () => Promise<Uint8Array>,
+  inRequestScope: <T>(fn: () => T) => T,
+): ReadableStream<Uint8Array> {
   let started = false;
   let cancelled = false;
   return new ReadableStream<Uint8Array>(
@@ -57,7 +61,7 @@ function lazyImageBody(render: () => Promise<Uint8Array>): ReadableStream<Uint8A
         }
         started = true;
         try {
-          const image = await render();
+          const image = await inRequestScope(render);
           if (cancelled) {
             return;
           }
@@ -67,7 +71,7 @@ function lazyImageBody(render: () => Promise<Uint8Array>): ReadableStream<Uint8A
           if (cancelled) {
             return;
           }
-          console.error('void/image: failed to render the image.', error);
+          inRequestScope(() => reportStreamError('void/image: failed to render the image.', error));
           controller.error(error);
         }
       },

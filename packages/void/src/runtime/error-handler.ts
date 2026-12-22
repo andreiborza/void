@@ -14,8 +14,16 @@ export type ErrorContext =
       /** The id that the error page and Void's log line show. */
       errorId: string;
     }
-  /** A deferred prop or a streamed render failed after the response had started. */
-  | { source: 'stream'; request: Request; errorId: string }
+  /**
+   * A response body failed after the response had started: a deferred prop, a streamed render, or
+   * a body from a helper such as `eventStream()`, `ai.stream()` or `ImageResponse`.
+   */
+  | {
+      source: 'stream';
+      /** Set for a page. A helper doesn't know which request its response answers. */
+      request?: Request;
+      errorId?: string;
+    }
   /** A `void/live` connection or control request failed. */
   | { source: 'live'; request: Request }
   /** A queue consumer threw, and the batch is retried. */
@@ -88,5 +96,18 @@ export function reportError(error: unknown, context: ErrorContext): void {
     waitUntil(work);
   } catch {
     // Outside a request there is no invocation to keep alive.
+  }
+}
+
+/**
+ * @internal For a helper whose response body can fail after the response has started, when nothing
+ * else can see the error. Call it in the request's async context, see `captureAsyncContext()`.
+ */
+export function reportStreamError(message: string, error: unknown): void {
+  console.error(message, error);
+  // A usage limit is an expected answer. By name, because an app can bundle more than one copy of
+  // the class.
+  if (!(error instanceof Error && error.name === 'UsageLimit')) {
+    reportError(error, { source: 'stream' });
   }
 }

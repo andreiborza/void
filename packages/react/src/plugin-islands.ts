@@ -217,7 +217,7 @@ function escapeAttr(s) {
   return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-export async function renderIslandPage(pageObj, assetTags) {
+export async function renderIslandPage(pageObj, assetTags, requestUrl, request) {
   const __pageModule = await components[pageObj.component]();
   const PageComponent = __pageModule.default;
   const __frontmatter = __pageModule.frontmatter ?? {};
@@ -246,7 +246,7 @@ export async function renderIslandPage(pageObj, assetTags) {
       )
     )
   );
-  const html = await renderReactIslandHtml(element, assetTags.nonce);
+  const html = await renderReactIslandHtml(element, assetTags.nonce, request);
   // Islands hydrate as separate roots. Send the page frontmatter so their
   // useFrontmatter() returns the same value in the browser.
   const __frontmatterScript = __pagesNeedingClientJS.has(pageObj.component) && html.includes("data-island=")

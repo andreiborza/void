@@ -259,7 +259,7 @@ function generateIslandRenderer(
 import { createSSRApp, h, reactive, provide } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { renderHeadToString, renderHtmlAttrs, renderBodyAttrs } from "void/pages-head";
-import { islandFrontmatterScript${appSetup ? ', requestAppSetup' : ''} } from "void/pages-server";${appSetup ? generateSsrAppSetup(appSetup) : ''}
+import { islandFrontmatterScript, logPageError${appSetup ? ', requestAppSetup' : ''} } from "void/pages-server";${appSetup ? generateSsrAppSetup(appSetup) : ''}
 
 ${generateComponentManifest(scan, pagesDir)}
 ${mdScriptIdsCode}
@@ -269,7 +269,7 @@ function escapeAttr(s) {
   return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-export async function renderIslandPage(pageObj, assetTags${appSetup ? ', requestUrl, request' : ''}) {
+export async function renderIslandPage(pageObj, assetTags, requestUrl, request) {
   const __pageModule = await components[pageObj.component]();
   const PageComponent = __pageModule.default;
   const __frontmatter = __pageModule.frontmatter;
