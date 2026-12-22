@@ -15,16 +15,8 @@ export type ErrorContext =
       /** The id that the error page and Void's log line show. */
       errorId: string;
     }
-  /**
-   * A response body failed after the response had started: a deferred prop, a streamed render, or
-   * a body from a helper such as `eventStream()`, `ai.stream()` or `ImageResponse`.
-   */
-  | {
-      source: 'stream';
-      /** Set for a page. A helper doesn't know which request its response answers. */
-      request?: Request;
-      errorId?: string;
-    }
+  /** A deferred prop or a streamed render failed after the response had started. */
+  | { source: 'stream'; request: Request; errorId: string }
   /** A `void/live` connection or control request failed. */
   | { source: 'live'; request: Request }
   /** A queue consumer threw, and the batch is retried. */
@@ -82,7 +74,7 @@ export function checkErrorHandler(handler: ErrorHandler): ErrorHandler {
 export function reportError(error: unknown, context: ErrorContext): void {
   // A visitor who leaves makes work that uses the request's signal fail. Other work goes on, and
   // its failures are the app's.
-  if ('request' in context && context.request && isAbortOf(context.request.signal, error)) {
+  if ('request' in context && isAbortOf(context.request.signal, error)) {
     return;
   }
   const handler = requestErrorHandler() ?? (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY];

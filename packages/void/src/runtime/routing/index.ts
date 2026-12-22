@@ -108,10 +108,6 @@ export async function serveNodeRequest(
     stripAsserted: true,
   });
   return withNodeRequest(async () => {
-    const scope = getRequestScope();
-    if (scope) {
-      scope.request ??= entry.request;
-    }
     recordRuntimeCredentials(entry.credentials);
     if (appCall) {
       appCalls?.record(appCall);

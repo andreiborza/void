@@ -1,6 +1,4 @@
-import { captureAsyncContext } from '../../async-context.ts';
-import { trackResponseBody } from '../../stream-error.ts';
-import type { TrackedResponseBody } from '../../stream-error.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { prepareImageInput } from './input.ts';
 import { renderImage, resolveOgImageOptions } from './render-image.ts';
 import type { RenderOgImageOptions } from './render-image.ts';
@@ -40,46 +38,41 @@ export class ImageResponse<
 
     // The body is read after the handler returns. Rendering in the constructor's
     // async context keeps the request's env, user and database for components.
-    const inRequestContext = captureAsyncContext();
+    const inRequestScope = AsyncLocalStorage.snapshot();
     super(
-      lazyImageBody(
-        inRequestContext,
-        () => renderImage(input, imageOptions),
-        trackResponseBody('void/image: failed to render the image.'),
-      ),
+      lazyImageBody(() => inRequestScope(() => renderImage(input, imageOptions))),
       { status, statusText, headers },
     );
   }
 }
 
-function lazyImageBody(
-  inRequestContext: <T>(fn: () => T) => T,
-  render: () => Promise<Uint8Array>,
-  tracked: TrackedResponseBody,
-): ReadableStream<Uint8Array> {
+function lazyImageBody(render: () => Promise<Uint8Array>): ReadableStream<Uint8Array> {
   let started = false;
+  let cancelled = false;
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        if (started || tracked.cancelled) {
+        if (started || cancelled) {
           return;
         }
         started = true;
         try {
-          const image = await inRequestContext(render);
-          if (tracked.cancelled) {
+          const image = await render();
+          if (cancelled) {
             return;
           }
           controller.enqueue(image);
           controller.close();
         } catch (error) {
-          inRequestContext(() => tracked.fail(error));
-          // Has no effect once the body is cancelled.
+          if (cancelled) {
+            return;
+          }
+          console.error('void/image: failed to render the image.', error);
           controller.error(error);
         }
       },
       cancel() {
-        tracked.cancel();
+        cancelled = true;
       },
     },
     // The default queues a chunk before any read, starting rendering eagerly.

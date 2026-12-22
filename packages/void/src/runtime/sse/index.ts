@@ -1,7 +1,3 @@
-import { isAbortOf } from '../../shared/abort-error.ts';
-import { currentRequestSignal } from '../request-local.ts';
-import { trackResponseBody } from '../stream-error.ts';
-
 export type SseMessage = {
   data?: unknown;
   event?: string | undefined;
@@ -112,7 +108,6 @@ export function eventStream(
   const keepAlive = normalizeKeepAlive(options.keepAlive);
   let keepAliveTimer: ReturnType<typeof setInterval> | undefined;
   let closedOnce = false;
-  const tracked = trackResponseBody('void/sse: the eventStream() callback failed.');
   let closeResolve: () => void;
   const closed = new Promise<void>((resolve) => {
     closeResolve = resolve;
@@ -197,15 +192,6 @@ export function eventStream(
         await start(stream);
         await close();
       } catch (error) {
-        // A closed stream ends the callback's sends and the work that uses its signal. Any other
-        // error is the app's, also after the visitor left.
-        const signals = [signalController.signal, options.signal, currentRequestSignal()];
-        if (
-          !(error instanceof SseStreamClosedError) &&
-          !signals.some((signal) => signal && isAbortOf(signal, error))
-        ) {
-          tracked.fail(error);
-        }
         await fail(error);
       }
     })();
