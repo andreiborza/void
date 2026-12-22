@@ -6,7 +6,6 @@ import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { compileRouteTable, compileWorkerEntry } from '../../src/router/compile.ts';
 import type { ScanResult } from '../../src/router/scan.ts';
-import { onError } from '../../src/runtime/handler/index.ts';
 
 const realRuntimeEnv = fileURLToPath(new URL('../../src/runtime/env/runtime.ts', import.meta.url));
 
@@ -64,6 +63,10 @@ describe('generated queue dispatch', () => {
     const runtimeEnvPath = join(temporary, 'runtime-env.ts');
     await mkdir(join(queuesDir, 'nested'), { recursive: true });
 
+    await writeFile(
+      join(temporary, 'error.handler.ts'),
+      'export default (error, context) => globalThis.__reported?.(error, context);\n',
+    );
     await writeFile(join(queuesDir, 'emails.ts'), queueHandlerSource('emails'));
     await writeFile(join(queuesDir, 'order-emails.ts'), queueHandlerSource('order-emails'));
     await writeFile(join(queuesDir, 'nested/daily.ts'), queueHandlerSource('nested/daily'));
@@ -105,6 +108,7 @@ describe('generated queue dispatch', () => {
         projectRoot: temporary,
         homeDir: temporary,
         reactRefresh: false,
+        errorHandler: join(temporary, 'error.handler.ts'),
         auth: null,
       }),
     );
@@ -228,19 +232,19 @@ export { __processQueue } from "virtual:void-routes";\n`,
     expect(errorLog.mock.calls[0][1]).toBe(failure);
   });
 
-  it("gives a failed handler's own error to an onError() listener from another bundle", async () => {
+  it("gives a failed queue handler's own error to error.handler.ts", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const listener = vi.fn();
-    const stop = onError(listener);
+    const reported = vi.fn();
+    vi.stubGlobal('__reported', reported);
     const failure = new Error('handler failed');
     await generated.__processQueue(payload('project-emails'), {
       calls: [],
       fail: 'emails',
       failure,
     });
-    stop();
+    vi.unstubAllGlobals();
 
-    expect(listener).toHaveBeenCalledExactlyOnceWith(failure, {
+    expect(reported).toHaveBeenCalledExactlyOnceWith(failure, {
       source: 'queue',
       queue: 'project-emails',
     });

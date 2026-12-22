@@ -327,22 +327,20 @@ export const POST = defineHandler(async (c) => {
 function waitUntil(promise: Promise<unknown>): void;
 ```
 
-## `onError(listener)` {#onerror-listener}
+## `defineErrorHandler(handler)` {#defineerrorhandler-handler}
 
-Calls `listener` with each server error that Void handles for you, so you can send it to an error monitoring service. Call it at module level in a file that loads when the server starts, such as one in `middleware/`:
+Defines a function that gets each server error Void handles for you, so you can send it to an error monitoring service. Default-export it from `error.handler.ts` in your app's source directory (the project root by default):
 
 ```ts
-// middleware/00.errors.ts
-import { defineMiddleware, onError } from 'void';
+// error.handler.ts
+import { defineErrorHandler } from 'void';
 
-onError(async (error, context) => {
+export default defineErrorHandler(async (error, context) => {
   await fetch('https://errors.example.com/report', {
     method: 'POST',
     body: JSON.stringify({ source: context.source, message: String(error) }),
   });
 });
-
-export default defineMiddleware((_c, next) => next());
 ```
 
 `context.source` says what failed:
@@ -357,13 +355,11 @@ export default defineMiddleware((_c, next) => next());
 
 `errorId` is the id that the [error page and the log](../../guide/pages-routing/errors.md#error-reports) show.
 
-- The listener runs in the request or event that failed, so `requestLocal()` values are available. Void waits for a promise it returns, as with `waitUntil()`, but never delays the response.
-- It can't change the response, and Void still logs the error. A listener that fails is logged and doesn't stop the others.
+- The handler runs in the request or event that failed, so `requestLocal()` values are available. Void waits for a promise it returns, as with `waitUntil()`, but never delays the response.
+- It can't change the response, and Void still logs the error. If the handler itself fails, Void logs that too.
 - Expected responses, such as an `HTTPException` or `c.notFound()`, aren't errors here.
 - Errors that Void passes on aren't either: a failed cron job, email handler, Workflow or Durable Object method throws to the platform.
-- Framework apps, such as Astro or SvelteKit, handle their own request errors. There the listener gets queue and `waitUntil()` errors.
-
-Returns a function that removes the listener.
+- Framework apps, such as Astro or SvelteKit, handle their own request errors. There Void loads the file with `crons/` and `queues/`, and the handler gets queue and `waitUntil()` errors.
 
 **Signature:**
 
@@ -374,5 +370,7 @@ type ErrorContext =
   | { source: 'queue'; queue: string }
   | { source: 'waitUntil' };
 
-function onError(listener: (error: unknown, context: ErrorContext) => unknown): () => void;
+type ErrorHandler = (error: unknown, context: ErrorContext) => unknown;
+
+function defineErrorHandler(handler: ErrorHandler): ErrorHandler;
 ```

@@ -18,57 +18,50 @@ export type ErrorContext =
   /** A promise passed to `waitUntil()` rejected. */
   | { source: 'waitUntil' };
 
-// `unknown` lets a listener be async without a lint error at the call site.
-export type ErrorListener = (error: unknown, context: ErrorContext) => unknown;
+// `unknown` lets a handler be async without a lint error at the call site.
+export type ErrorHandler = (error: unknown, context: ErrorContext) => unknown;
 
-// On `globalThis`, so every bundled copy of this module shares the listeners: page adapters and a
-// Node `--import` file each load their own. Created on first use, so a browser bundle, which can
-// include this module through `void`, drops it.
-function errorListeners(): Set<ErrorListener> {
-  const key = Symbol.for('void.errorListeners.v1');
-  const shared = globalThis as { [key: symbol]: Set<ErrorListener> | undefined };
-  return (shared[key] ??= new Set());
+// On `globalThis`, so every bundled copy of this module shares the handler: page adapters and the
+// jobs of a framework app each load their own.
+const ERROR_HANDLER_KEY: unique symbol = Symbol.for('void.errorHandler.v1');
+type ErrorHandlerStore = { [ERROR_HANDLER_KEY]?: ErrorHandler | null };
+
+/**
+ * Identity function that provides type inference for the default export of `error.handler.ts`.
+ * At runtime it simply returns the function passed to it.
+ */
+export function defineErrorHandler(handler: ErrorHandler): ErrorHandler {
+  return handler;
 }
 
 /**
- * Calls `listener` with each server error that Void handles itself, so app code can't catch it:
- * a route or page that fails, a rejected deferred prop, a failed queue batch or `waitUntil()`
- * promise. Use it to send errors to a monitoring service.
- *
- * The listener runs in the async context of the request or event that failed. Void keeps the
- * invocation alive until a promise it returns settles. It can't change the response.
- *
- * Call it at module level, not inside a handler. Returns a function that removes the listener.
+ * @internal Generated code passes the default export of `error.handler.ts`, or `null` without that
+ * file, so a dev server drops the handler of a deleted file.
  */
-export function onError(listener: ErrorListener): () => void {
-  const listeners = errorListeners();
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-async function notify(
-  listener: ErrorListener,
-  error: unknown,
-  context: ErrorContext,
-): Promise<void> {
-  try {
-    await listener(error, context);
-  } catch (failure) {
-    // Never back to the listeners: one that always fails would loop.
-    console.error('[void] onError() listener failed:', failure);
+export function setErrorHandler(handler: ErrorHandler | null): void {
+  if (handler !== null && typeof handler !== 'function') {
+    throw new TypeError('error.handler.ts must default-export defineErrorHandler().');
   }
+  (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY] = handler;
 }
 
 /** @internal Call where Void logs an error of the app instead of rethrowing it. */
 export function reportError(error: unknown, context: ErrorContext): void {
-  for (const listener of errorListeners()) {
-    const work = notify(listener, error, context);
+  const handler = (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY];
+  if (!handler) {
+    return;
+  }
+  const work = (async () => {
     try {
-      waitUntil(work);
-    } catch {
-      // Outside a request there is no invocation to keep alive.
+      await handler(error, context);
+    } catch (failure) {
+      // Never back to the handler: one that always fails would loop.
+      console.error('[void] error.handler.ts failed:', failure);
     }
+  })();
+  try {
+    waitUntil(work);
+  } catch {
+    // Outside a request there is no invocation to keep alive.
   }
 }

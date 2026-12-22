@@ -135,6 +135,8 @@ export type CompileOptions = {
   appCallers?: AppCallGate['callers'];
   /** The other apps' dev servers that `callApp()` reaches. Only emitted when `dev` is true. */
   devAppCalls?: DevAppCallTargets;
+  /** Absolute path to `error.handler.ts`. */
+  errorHandler?: string;
   /** Whether the app has `apps` or `callers`, so its Node entry takes app calls into account. */
   appCalls?: boolean;
   /** Auth configuration (null = disabled) */
@@ -293,7 +295,7 @@ export function compileRouteTable(
 
   lines.push(
     `import { AsyncLocalStorage } from "node:async_hooks";`,
-    `import { Hono, createRoutingRuntime as __createRoutingRuntime, createHttpRouteHandler as __createHttpRouteHandler, createErrorRenderer as __createErrorRenderer, createPageGetHandler as __createPageGetHandler, createStaticNotFound as __createStaticNotFound, createPageMutationHandler as __createPageMutationHandler, createPageRouteMarker as __createPageRouteMarker, markRouteHandler as __markRouteHandler, createPagesFallback as __createPagesFallback, createModuleLoader as __createModuleLoader, createClientAssetTags as __createClientAssetTags, createManifestLoader as __createManifestLoader, createSsrFallback as __createSsrFallback, createAssetNotFound as __createAssetNotFound, buildPrerenderPath as __buildPrerenderPath, hasRuntimeCredential as __hasRuntimeCredential, scopeMiddleware as __scopeMiddleware, reportError as __reportError } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
+    `import { Hono, createRoutingRuntime as __createRoutingRuntime, createHttpRouteHandler as __createHttpRouteHandler, createErrorRenderer as __createErrorRenderer, createPageGetHandler as __createPageGetHandler, createStaticNotFound as __createStaticNotFound, createPageMutationHandler as __createPageMutationHandler, createPageRouteMarker as __createPageRouteMarker, markRouteHandler as __markRouteHandler, createPagesFallback as __createPagesFallback, createModuleLoader as __createModuleLoader, createClientAssetTags as __createClientAssetTags, createManifestLoader as __createManifestLoader, createSsrFallback as __createSsrFallback, createAssetNotFound as __createAssetNotFound, buildPrerenderPath as __buildPrerenderPath, hasRuntimeCredential as __hasRuntimeCredential, scopeMiddleware as __scopeMiddleware, reportError as __reportError, setErrorHandler as __setErrorHandler } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
   );
   if (pages) {
     lines.push(
@@ -394,7 +396,14 @@ export function compileRouteTable(
     lines.push('');
   }
 
-  lines.push(`const app = new Hono();`);
+  if (options.errorHandler) {
+    lines.push(`import __errorHandler from ${JSON.stringify(options.errorHandler)};`);
+  }
+  lines.push(
+    `__setErrorHandler(${options.errorHandler ? '__errorHandler' : 'null'});`,
+    '',
+    `const app = new Hono();`,
+  );
   // Route files may use dotted names (`feed.xml.ts`), so `c.rewrite()` must still reach them.
   const routePatterns: Array<string> = [];
   for (const r of scan.routes) {

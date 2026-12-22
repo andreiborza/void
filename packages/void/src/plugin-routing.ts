@@ -1244,6 +1244,7 @@ export function routingPlugin(
         compileOptions.cspScriptHashes = markdownCspHashes();
         compileOptions.appCallers = appCallers(options.appCalls ?? {});
         compileOptions.appCalls = hasAppCalls();
+        compileOptions.errorHandler = paths.errorHandler;
         return compileRouteTable(
           { ...completedScan(), directoryMiddleware },
           routesDir,
@@ -1330,6 +1331,7 @@ export function routingPlugin(
           isInDirectory(normalizedPath, normalizedPagesDir) ||
           authConfigChanged ||
           authImportCreated ||
+          paths.errorHandlerCandidates.includes(normalizedPath) ||
           isPotentialEnvFilePath(normalizedPath);
         const rescanRoutes = sourceConventionChanged || ssrEntryAbsPaths.has(normalizedPath);
         if (!workflowChanged && !rescanRoutes) {

@@ -20,11 +20,15 @@ const ENV_CONFIG_FILES = SCRIPT_EXTENSIONS.map((ext) => `env.${ext}`);
 
 const WORKER_EXPORT_FILES = SCRIPT_EXTENSIONS.map((ext) => `worker.exports.${ext}`);
 
+// Dotted, as an app may have its own `errors.ts`.
+const ERROR_HANDLER_FILES = SCRIPT_EXTENSIONS.map((ext) => `error.handler.${ext}`);
+
 const SOURCE_CONVENTIONS = new Set<string>([
   ...SOURCE_CONVENTION_DIRECTORIES,
   ...AUTH_CONFIG_FILES,
   ...ENV_CONFIG_FILES,
   ...WORKER_EXPORT_FILES,
+  ...ERROR_HANDLER_FILES,
 ]);
 
 export type ProjectPaths = {
@@ -47,6 +51,8 @@ export type ProjectPaths = {
   envFileCandidates: ReadonlyArray<string>;
   workerExportCandidates: ReadonlyArray<string>;
   workerExports: string | undefined;
+  errorHandlerCandidates: ReadonlyArray<string>;
+  errorHandler: string | undefined;
 };
 
 export function validateSourceDir(value: string, configFile: string = TYPED_CONFIG_FILE): string {
@@ -78,6 +84,14 @@ function getSourceDir(root: string, config?: VoidConfig): string {
   return config?.sourceDir ? validateSourceDir(config.sourceDir, getConfigFileName(root)) : '';
 }
 
+function findOnlyFile(name: string, candidates: ReadonlyArray<string>): string | undefined {
+  const files = candidates.filter(isSourceFile);
+  if (files.length > 1) {
+    throw new Error(`Use one ${name} file. Found ${files.join(', ')}`);
+  }
+  return files[0];
+}
+
 export function resolveProjectPaths(root: string, config?: VoidConfig): ProjectPaths {
   const sourceDir = getSourceDir(root, config);
   const sourceRoot = sourceDir ? join(root, sourceDir) : root;
@@ -97,11 +111,11 @@ export function resolveProjectPaths(root: string, config?: VoidConfig): ProjectP
     routesDir: join(sourceRoot, 'routes'),
     workerExportCandidates: WORKER_EXPORT_FILES.map((file) => join(sourceRoot, file)),
     get workerExports() {
-      const files = this.workerExportCandidates.filter(isSourceFile);
-      if (files.length > 1) {
-        throw new Error('Use one worker.exports file. Found ' + files.join(', '));
-      }
-      return files[0];
+      return findOnlyFile('worker.exports', this.workerExportCandidates);
+    },
+    errorHandlerCandidates: ERROR_HANDLER_FILES.map((file) => join(sourceRoot, file)),
+    get errorHandler() {
+      return findOnlyFile('error.handler', this.errorHandlerCandidates);
     },
     middlewareDir: join(sourceRoot, 'middleware'),
     cronsDir: join(sourceRoot, 'crons'),

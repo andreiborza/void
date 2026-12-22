@@ -15,7 +15,7 @@ import { currentRequestResources } from '../request-local.ts';
  */
 
 /** @internal The dev triggers of framework apps run in Node, which can't load `void/_env`. */
-export { reportError } from '../on-error.ts';
+export { reportError, setErrorHandler } from '../on-error.ts';
 
 const ORIGINAL_URL = VoidHeader.OriginalUrl.name.toLowerCase();
 

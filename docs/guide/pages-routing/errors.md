@@ -169,7 +169,7 @@ On the server, Void writes one JSON line per failure to the console with [`void/
 }
 ```
 
-To send server errors to a monitoring service too, add an [`onError()`](../../reference/api/handlers.md#onerror-listener) listener.
+To send server errors to a monitoring service too, add an [`error.handler.ts`](../../reference/api/handlers.md#defineerrorhandler-handler) file.
 
 In the browser, Void passes each failure an error component catches, or that leaves no error component able to render, to [`reportError()`](https://developer.mozilla.org/docs/Web/API/Window/reportError), with the id on the error as `pageErrorId`. A thrown value that can't take the property, such as a string or a frozen error, is passed as the `cause` of an `Error` that carries the id. The browser logs it to the console and dispatches an `error` event, so error monitoring tools that capture uncaught errors receive it too. To send it yourself, listen for that event in your app's browser code:
 

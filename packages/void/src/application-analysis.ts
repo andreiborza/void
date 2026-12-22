@@ -94,6 +94,7 @@ export async function getNativeWorkerSourceFiles(
     ...analysis.workflows.map(({ filePath }) => filePath),
     ...(envFile !== null ? [envFile] : []),
     ...(paths.workerExports ? [paths.workerExports] : []),
+    ...(paths.errorHandler ? [paths.errorHandler] : []),
   ];
 }
 

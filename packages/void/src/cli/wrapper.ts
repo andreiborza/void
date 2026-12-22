@@ -887,7 +887,15 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
   // Each cron run and queue batch runs as one request, as a Void app's do, so request-scoped state
   // starts fresh for each and void/db keeps one PostgreSQL or MySQL pool for the event instead of
   // opening one for each query. D1 reads stay on the primary, as in the framework's requests.
-  lines.push(`import { withFrameworkRequest, reportError } from ${JSON.stringify(envModuleFile)};`);
+  lines.push(
+    `import { withFrameworkRequest, reportError, setErrorHandler } from ${JSON.stringify(envModuleFile)};`,
+  );
+  if (paths.errorHandler) {
+    lines.push(
+      `import errorHandler from ${JSON.stringify(paths.errorHandler)};`,
+      'setErrorHandler(errorHandler);',
+    );
+  }
   // The app's entry loads env.ts when the Worker starts, and the copy of `void/env` that
   // registers it publishes its `_prepareEnv`. Jobs bundle their own copy apart from the app, so
   // they prepare the env through that one, and their reads serve the values it resolved.
