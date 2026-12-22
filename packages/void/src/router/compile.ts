@@ -839,9 +839,9 @@ export function compileRouteTable(
       `const __queueLabels = ${JSON.stringify(queueLabels)};`,
       // Queue dispatch as a standalone function — called directly by native queue handler
       // and via the authenticated HTTP route. No global mutable state needed.
-      // It logs why a batch failed: the HTTP route returns no handler error, and the Void Cloud
-      // relay ignores `error`. The native handler gets it through `onFailure` and rethrows it.
-      'export async function __processQueue(payload, env, onFailure) {',
+      // It logs why a batch failed: the native handler throws only "queue: Handler failed.",
+      // the HTTP route returns no handler error, and the Void Cloud relay ignores `error`.
+      'export async function __processQueue(payload, env) {',
       '  const queueSuffix = payload.queue;',
       '  const __queueIndex = __resolveQueueIndex(queueSuffix);',
       '  if (__queueIndex === -1) {',
@@ -887,7 +887,6 @@ export function compileRouteTable(
       '  } catch (error) {',
       '    console.error(`[void] Queue handler ${__queueLabels[__queueIndex]} failed for queue "${String(queueSuffix)}":`, error);',
       '    __reportError(error, { source: "queue", queue: String(queueSuffix) });',
-      '    onFailure?.(error);',
       '    __ok = false;',
       '  }',
       '  return { ok: __ok, ...(__decisions.size > 0 ? { decisions: Object.fromEntries(__decisions) } : {}) };',
@@ -1814,8 +1813,7 @@ ${envValidateCall}${remoteEnvSwap}${isrDeploymentStamp}  const userEnv = __filte
     body: m.body, attempts: m.attempts,
   }));
   const payload = { queue: batch.queue, messages };
-  let __failure;
-  const __qr = await __withRawEnv(env, () => withRuntimeEnv(env, () => __processQueue(payload, userEnv, (error) => { __failure = { error }; }), ctx));
+  const __qr = await __withRawEnv(env, () => withRuntimeEnv(env, () => __processQueue(payload, userEnv), ctx));
   if (__qr.decisions) {
     const __msgMap = new Map();
     for (const m of batch.messages) __msgMap.set(m.id, m);
@@ -1826,7 +1824,6 @@ ${envValidateCall}${remoteEnvSwap}${isrDeploymentStamp}  const userEnv = __filte
       else if (d.action === "retry") m.retry(d.delaySeconds != null ? { delaySeconds: d.delaySeconds } : undefined);
     }
   }
-  if (__failure) throw __failure.error;
   if (!__qr.ok) throw new Error("queue: Handler failed.");
 }
 
