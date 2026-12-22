@@ -362,7 +362,7 @@ export default defineErrorHandler(async (error, context) => {
 - It can't change the response, and Void still logs the error. If the handler or work it starts fails, Void only logs that, so a monitoring service that is down can't cause a loop.
 - Expected responses, such as an `HTTPException` or `c.notFound()`, aren't errors here.
 - The handler doesn't get errors from email handlers, Workflows and Durable Object methods. They throw to the platform.
-- A failed cron job or queue batch also throws to Cloudflare, so a tool that wraps the whole Worker sees it a second time. For a cron job, that error is an `AggregateError` with the original errors in `errors`.
+- A failed cron job or queue batch also throws to Cloudflare, so a tool that wraps the whole Worker sees it a second time. For a queue batch, that is the same error object. For a cron job, it is an `AggregateError` with the original errors in `errors`.
 - The handler also runs in development and while pages are prerendered. To send errors from production only, check `import.meta.env.PROD`, and remember that prerendering is part of a production build.
 - Framework apps, such as Astro or SvelteKit, handle their own request errors. There the handler gets the errors of `crons/` and `queues/`, and of `waitUntil()` work they start. Without either directory, Void ignores the file and prints a warning.
 
