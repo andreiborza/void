@@ -28,8 +28,9 @@ async function requestApp(root, request) {
 
 export function generateSsrRender(appSetup: AppSetupModule | undefined): string {
   // Without a handler, Vue's production build logs a component's error itself and renders the rest
-  // of the page. Its development build throws, so the check matches the one in Vue.
-  const logUnhandled = `else if (process.env.NODE_ENV === "production") app.config.errorHandler = error => {
+  // of the page. Its development build throws, and so does an app that asks for it, so the check
+  // matches the one in Vue.
+  const logUnhandled = `else if (process.env.NODE_ENV === "production" && !app.config.throwUnhandledErrorInProduction) app.config.errorHandler = error => {
     logPageError(request.raw, 200, error, "component failed to render");
   };`;
   const handler = appSetup
