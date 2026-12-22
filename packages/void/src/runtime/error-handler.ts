@@ -1,4 +1,3 @@
-import { isAbortOf } from '../shared/abort-error.ts';
 import {
   inErrorHandler,
   requestErrorHandler,
@@ -72,11 +71,6 @@ export function checkErrorHandler(handler: ErrorHandler): ErrorHandler {
 
 /** @internal Call once for each error of the app that Void catches. */
 export function reportError(error: unknown, context: ErrorContext): void {
-  // A visitor who leaves makes work that uses the request's signal fail. Other work goes on, and
-  // its failures are the app's.
-  if ('request' in context && isAbortOf(context.request.signal, error)) {
-    return;
-  }
   const handler = requestErrorHandler() ?? (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY];
   // A failure of the handler's own work is only logged. While a monitoring service is down, each
   // report would otherwise fail and cause the next one.

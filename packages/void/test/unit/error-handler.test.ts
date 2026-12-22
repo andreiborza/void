@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { withRuntimeEnv, withRuntimeRequest } from '../../src/runtime/env/runtime.ts';
-import { reportError, setErrorHandler } from '../../src/runtime/error-handler.ts';
+import { setErrorHandler } from '../../src/runtime/error-handler.ts';
 import { waitUntil } from '../../src/runtime/handler/index.ts';
 
 afterEach(() => {
@@ -29,38 +29,6 @@ describe('error handler', () => {
     await Promise.all(kept);
 
     expect(sent).toEqual([failure]);
-  });
-
-  it('gets the failures of a request whose visitor left, but not the abort itself', async () => {
-    const handler = vi.fn();
-    setErrorHandler(handler);
-    const visitor = new AbortController();
-    const request = new Request('https://app.example/', { signal: visitor.signal });
-    // `@hono/node-server` aborts with a string, which Hono wraps when a route throws it. For a
-    // cancelled upload, it is the text of the error that reading the body throws.
-    const reason = 'Error: aborted';
-    visitor.abort(reason);
-    const failure = new Error('read ECONNRESET');
-
-    await withRuntimeEnv({}, async () => {
-      for (const error of [
-        reason,
-        new Error(reason),
-        // Void's `fetch()`, when the visitor leaves during the call.
-        new Error('[GET] "/api/stats": <no response> Error: aborted', { cause: reason }),
-        new Error('aborted'),
-        new DOMException('Stopped', 'AbortError'),
-        // The abort errors of Anthropic's and OpenAI's SDKs.
-        Object.assign(new Error('Stopped'), { name: 'APIUserAbortError' }),
-        new Error('Request was aborted.'),
-        failure,
-      ]) {
-        reportError(error, { source: 'request', request, errorId: 'id' });
-      }
-    });
-
-    expect(handler).toHaveBeenCalledOnce();
-    expect(handler).toHaveBeenCalledWith(failure, expect.objectContaining({ request }));
   });
 
   it('logs a handler that fails, and does not report it again', async () => {

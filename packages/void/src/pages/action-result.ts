@@ -2,8 +2,6 @@ import { readUsageLimit } from '@void/edge';
 import type { UsageLimitData } from '@void/edge';
 import type { PageObject } from './protocol.ts';
 
-export { isAbortError } from '../shared/abort-error.ts';
-
 export type ActionErrorHandlingScope = 'callSite' | 'boundary';
 
 export type ActionResult<T = PageObject | undefined, TResult = undefined> =
@@ -90,6 +88,15 @@ export function isVoidActionError(error: unknown): error is VoidActionError {
 
 export function isCallSiteActionError(error: unknown): error is VoidActionError {
   return isVoidActionError(error) && categorizeActionError(error.status) === 'callSite';
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: unknown }).name === 'AbortError'
+  );
 }
 
 async function readActionErrorBody(response: Response): Promise<unknown> {
