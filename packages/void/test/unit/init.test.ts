@@ -2856,6 +2856,7 @@ describe('isScaffoldableEmptyProject', () => {
       expect(tsconfig.include).toContain('pages');
       expect(tsconfig.include).toContain('workflows');
       expect(tsconfig.include).toContain('db');
+      expect(tsconfig.include).toContain('error.handler.ts');
 
       expect(mockLogInfo).toHaveBeenCalledWith('Empty project detected. Creating a Pages starter.');
       // The starter has its own pages.

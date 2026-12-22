@@ -1052,7 +1052,17 @@ function setupTsconfig(
         types: ['void/env'],
         ...getScaffoldTsconfigCompilerOptions(pagesFramework),
       },
-      include: ['src', 'pages', 'routes', 'middleware', 'crons', 'queues', 'workflows', 'db'],
+      include: [
+        'src',
+        'pages',
+        'routes',
+        'middleware',
+        'crons',
+        'queues',
+        'workflows',
+        'db',
+        'error.handler.ts',
+      ],
     };
     writeFileSync(tsconfigPath, JSON.stringify(tsconfig, null, 2) + '\n');
     report.created('tsconfig.json');
