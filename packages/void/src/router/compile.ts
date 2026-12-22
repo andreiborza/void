@@ -304,7 +304,7 @@ export function compileRouteTable(
   }
   if (options.nodeTarget) {
     lines.push(
-      `import { withNodeRequest as __withNodeRequest, serveNodeRequest as __serveNodeRequest } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
+      `import { withNodeRequest as __withNodeRequest, withNodeJob as __withNodeJob, serveNodeRequest as __serveNodeRequest } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
       `const withRuntimeEnv = (_env, fn) => __withNodeRequest(fn);`,
       // The built Node server and the Node dev server both enter through here.
       ...(options.appCalls
@@ -752,7 +752,9 @@ export function compileRouteTable(
       // Workers log capture keeps only an error's own name, message and stack (not
       // AggregateError.errors or cause), so each job logs its own error, with the job file
       // and cron, as soon as it fails.
-      'export async function scheduled(controller, env, ctx) {',
+      options.nodeTarget
+        ? 'async function __runScheduled(controller, env, ctx) {'
+        : 'export async function scheduled(controller, env, ctx) {',
       '  const run = async (job, loadJob) => {',
       '    try {',
       '      const mod = await loadJob();',
@@ -782,6 +784,13 @@ export function compileRouteTable(
       '    throw new AggregateError(failures.map((failure) => failure.error), `Scheduled jobs failed: ${failures.map((failure) => failure.job).join(", ")}`);',
       '  }',
       '}',
+      ...(options.nodeTarget
+        ? [
+            'export function scheduled(controller, env, ctx) {',
+            '  return __withNodeJob(() => __runScheduled(controller, env, ctx));',
+            '}',
+          ]
+        : []),
       '',
     );
   } else {
@@ -1920,7 +1929,7 @@ import { parseAccept } from ${JSON.stringify(fileURLToPath(import.meta.resolve('
   return `${staticImport}
 ${precompressedImport}import { fileURLToPath } from "node:url";
 import { __voidCollectPrerenderPaths, __voidRenderStaticNotFound, __voidServeNode } from "virtual:void-routes";
-export { __voidIsDirectoryDenial } from "virtual:void-routes";
+export { __voidIsDirectoryDenial, scheduled } from "virtual:void-routes";
 import { Hono, prerenderPathsResponse as __prerenderPathsResponse } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};
 ${envSchemaImport}
 // dist/client, created on first use so a server that supplies its own ASSETS

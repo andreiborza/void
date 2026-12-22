@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join, relative, resolve } from 'pathslash';
+import { join, resolve } from 'pathslash';
 import pc from 'picocolors';
 import type { BuildEnvironmentOptions, Plugin, Rolldown } from 'vite';
 import { analyzeApplicationSync, getNativeWorkerSourceFiles } from './application-analysis.ts';
@@ -305,16 +305,6 @@ export function voidPlugin(options?: {
   if (detected && hasInboundEmail) {
     throw new Error(
       'email: inbound email handlers are only supported in Void apps. Remove the email/ directory — `sendEmail` from void/email keeps working.',
-    );
-  }
-  if (
-    detected &&
-    paths.errorHandler &&
-    application.jobs.length === 0 &&
-    application.queues.length === 0
-  ) {
-    voidWarn(
-      `${relative(root, paths.errorHandler)} has no effect. In a framework app it gets the errors of crons/ and queues/ only.`,
     );
   }
 
@@ -1168,7 +1158,7 @@ export function voidPlugin(options?: {
         `workflows: workflows/ requires target: "cloudflare". It is not available with target: '${config.target}'.`,
       );
     }
-    // `compileNodeApp` imports only the Hono app from the route table; the
+    // `compileNodeApp` takes only the Hono app and `scheduled` from the route table; the
     // `__emailHandler` the table exports for `email/` is never invoked, so
     // without this the build succeeds and every inbound handler is dead code.
     if (hasInboundEmail) {

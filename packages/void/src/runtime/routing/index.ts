@@ -24,6 +24,7 @@ import {
 } from '../../pages/action-key.ts';
 import { replaceContextMethod } from '../../pages/context-method.ts';
 import { logPageError } from '../../pages/page-error-log.ts';
+import { requestPageErrorId } from '../../pages/page-error.ts';
 import { pagesRedirectResponse } from '../../pages/redirect.ts';
 import { installRequestKindDefaults } from '../../pages/request-kind.ts';
 import {
@@ -32,10 +33,11 @@ import {
   requestSessionCookies,
   withSessionCookie,
 } from '../auth/response.ts';
+import { reportError } from '../error-handler.ts';
 import { VoidAssetRewriteError } from '../handler/index.ts';
 import type { CloudContext } from '../handler/index.ts';
 import { convertReturnValue } from '../handler/response.ts';
-import { getRequestScope, openRequest } from '../request-scope.ts';
+import { getRequestScope, openRequest, openRequestAndSettle } from '../request-scope.ts';
 import { ASSET_EXTENSIONS } from './assets.ts';
 import { markRouteResponse, markRuleCachePolicy } from './cache-policy-source.ts';
 import { markRouteHandler } from './pages.ts';
@@ -66,6 +68,14 @@ export { createErrorRenderer } from './errors.ts';
  */
 export function withNodeRequest<T>(fn: () => T): T {
   return getRequestScope() ? fn() : openRequest(fn, true);
+}
+
+/**
+ * @internal A cron run on a Node target, where the app's own scheduler calls the exported
+ * `scheduled`. A script can exit once that settles, so background work settles first.
+ */
+export function withNodeJob<T>(fn: () => Promise<T>): Promise<T> {
+  return getRequestScope() ? fn() : openRequestAndSettle(fn);
 }
 
 /**
@@ -171,14 +181,23 @@ export const isDirectoryDenial = (request: Request): boolean => directoryDenials
 type NotFoundOrigin = 'miss' | 'rewritten-miss' | 'guard' | 'endpoint';
 
 // Match Hono's default response for apps that do not install a Pages error handler.
-const defaultError: ErrorHandler = (error, c) => {
-  if ('getResponse' in error) {
-    const response = error.getResponse();
-    return c.newResponse(response.body, response);
-  }
-  logPageError(c.req.raw, 500, error);
-  return c.text('Internal Server Error', 500);
-};
+const defaultError =
+  (dev: boolean): ErrorHandler =>
+  (error, c) => {
+    if ('getResponse' in error) {
+      const response = error.getResponse();
+      return c.newResponse(response.body, response);
+    }
+    const request = c.req.raw;
+    if (dev) {
+      // The response has no details, so print the error with a readable stack, as Hono does.
+      console.error(error);
+      reportError(error, { source: 'request', request, errorId: requestPageErrorId(request) });
+    } else {
+      logPageError(request, 500, error, 'request failed');
+    }
+    return c.text('Internal Server Error', 500);
+  };
 
 /** One state owner per generated app: recursive dispatch shares rewrite and fallback guards. */
 export function createRoutingRuntime(
@@ -212,8 +231,8 @@ export function createRoutingRuntime(
   const trackedCopies = new WeakSet<Response | ReadableStream>();
   const compressedHeadCandidates = new WeakSet<Response>();
   const guardErrors = new WeakMap<Context, Error>();
-  let onError = defaultError;
-  app.onError(defaultError);
+  let onError = defaultError(options.dev === true);
+  app.onError(onError);
   const trackBody = (c: Context, body: ReadableStream | null, origin: NotFoundOrigin): void => {
     if (!body) {
       return;
