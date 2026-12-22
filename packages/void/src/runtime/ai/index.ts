@@ -1,7 +1,9 @@
 import { bytesToBase64 } from '../../shared/base64.ts';
 import { cfAccessHeaders } from '../../shared/cf-access.ts';
+import { captureAsyncContext } from '../async-context.ts';
 import { getRawRuntimeEnv } from '../env/raw.ts';
 import type { RuntimeEnv } from '../env/raw.ts';
+import { reportStreamError } from '../error-handler.ts';
 import { UsageLimit, limitFromResponse } from '../limits/index.ts';
 import { PROVIDER_KEY_MAP } from './types.ts';
 import type { AiProvider, AiProviderFetchInit, AiProviderOptions } from './types.ts';
@@ -622,6 +624,7 @@ async function aiOperation<T>(
   execute: () => Promise<T>,
   rawStream = false,
   signal?: AbortSignal | null,
+  options?: unknown,
 ): Promise<T> {
   let value: T;
   try {
@@ -635,15 +638,17 @@ async function aiOperation<T>(
   } catch (error) {
     throw classifyAiLimit(error) ?? error;
   }
+  // The app's own cancellation still ends the stream with a terminal event, but isn't a failure.
+  const cancellation = signal ?? (options as { signal?: AbortSignal } | undefined)?.signal;
   if (
     value instanceof Response &&
     value.body &&
     value.headers.get('content-type')?.includes('text/event-stream')
   ) {
-    return new Response(streamResponse(value.body, signal).body, value) as T;
+    return new Response(streamResponse(value.body, signal, cancellation).body, value) as T;
   }
   if (rawStream && value instanceof ReadableStream) {
-    return streamResponse(value).body as T;
+    return streamResponse(value, undefined, cancellation).body as T;
   }
   return value;
 }
@@ -693,13 +698,19 @@ function sseBoundaryScanner() {
  * Keep the unfinished event until the next boundary or clean EOF so a reset
  * cannot splice a terminal event into a partial data line or UTF-8 character.
  */
-function streamResponse(body: ReadableStream<unknown>, signal?: AbortSignal | null): Response {
+function streamResponse(
+  body: ReadableStream<unknown>,
+  signal?: AbortSignal | null,
+  cancellation?: AbortSignal | null,
+): Response {
   const reader = body.getReader();
+  const inRequestContext = captureAsyncContext();
   const lastBoundary = sseBoundaryScanner();
   const maxPendingBytes = 1024 * 1024;
   let pending = new Uint8Array(0);
   let bytes = 0;
   let partialSent = false;
+  let cancelled = false;
 
   function flush(controller: ReadableStreamDefaultController<Uint8Array>) {
     if (bytes) {
@@ -761,13 +772,16 @@ function streamResponse(body: ReadableStream<unknown>, signal?: AbortSignal | nu
             }
           }
         } catch (error) {
+          const limit = classifyAiLimit(error);
+          if (!limit && !cancelled && !cancellation?.aborted) {
+            inRequestContext(() => reportStreamError('void/ai: the generation failed.', error));
+          }
           // Once part of an oversized event is on the wire, fail the stream
           // rather than appending a terminal event inside that frame.
           if (signal?.aborted || partialSent) {
             controller.error(signal?.aborted ? signal.reason : error);
             return;
           }
-          const limit = classifyAiLimit(error);
           // oxlint-disable-next-line quality/no-known-value-widening -- The same stream can carry a provider limit response with arbitrary JSON.
           let data: unknown = { message: 'Generation was interrupted. Please try again.' };
           if (limit) {
@@ -782,6 +796,7 @@ function streamResponse(body: ReadableStream<unknown>, signal?: AbortSignal | nu
         }
       },
       cancel(reason) {
+        cancelled = true;
         return reader.cancel(reason);
       },
     }),
@@ -799,6 +814,9 @@ export const ai: VoidAi = new Proxy({} as VoidAi, {
               (await backend().run(model, { ...inputs, stream: true }, options)) as ReadableStream,
               { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } },
             ),
+          false,
+          undefined,
+          options,
         );
     }
     if (prop === 'provider') {
@@ -816,6 +834,8 @@ export const ai: VoidAi = new Proxy({} as VoidAi, {
         aiOperation(
           () => (backend()[prop] as (...args: Array<unknown>) => Promise<unknown>)(...args),
           prop === 'run' && hasStreamFlag(args[1]) && args[1].stream === true,
+          undefined,
+          args[2],
         );
     }
     return undefined;

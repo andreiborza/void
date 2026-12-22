@@ -1,9 +1,10 @@
 import { setImmediate } from 'node:timers/promises';
 import { ErrorBoundary, jsx } from 'hono/jsx';
 import { Suspense } from 'hono/jsx/streaming';
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { spawnAsync } from '../../../../test/child-process.ts';
 import { envContext } from '../../src/runtime/env/raw.ts';
+import { setErrorHandler } from '../../src/runtime/error-handler.ts';
 import { html } from '../../src/runtime/html.ts';
 import {
   ImageResponse,
@@ -150,6 +151,26 @@ describe('void/image', () => {
     await setImmediate();
     await response.body?.cancel();
     expect(component).not.toHaveBeenCalled();
+  });
+
+  it('gives a failed render to error.handler.ts', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => {
+      setErrorHandler(null);
+      vi.restoreAllMocks();
+    });
+    const failure = new Error('render failed');
+    const response = new ImageResponse(html`<div>Hello</div>`, {
+      width: 320,
+      height: 200,
+      renderer: async () => {
+        throw failure;
+      },
+    });
+    await expect(response.arrayBuffer()).rejects.toThrow();
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
   });
 
   it('does not start a render if the body is cancelled before reading', async () => {

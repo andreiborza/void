@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
+import { setErrorHandler } from '../../src/runtime/error-handler.ts';
+import { UsageLimit } from '../../src/runtime/limits/index.ts';
 import { connectEventStream } from '../../src/runtime/sse/client.ts';
 import {
   eventStream,
@@ -117,6 +119,84 @@ describe('eventStream', () => {
     await stream.closed;
     expect(stream.signal.aborted).toBe(true);
     await expect(response.text()).rejects.toThrow('cancelled');
+  });
+
+  it('reports a failed callback, but not a usage limit or work that a closed stream ended', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => {
+      setErrorHandler(null);
+      vi.restoreAllMocks();
+    });
+    const failWith = (error: Error) =>
+      eventStream(
+        async () => {
+          throw error;
+        },
+        { keepAlive: false },
+      ).text();
+
+    const limit = new UsageLimit({ resource: 'ai', reason: 'rate_limit', message: 'Slow down' });
+    await expect(failWith(limit)).rejects.toThrow();
+    for (const workLate of [
+      (stream: SseStream) => stream.send({ data: 'late' }),
+      async (stream: SseStream) => stream.signal.throwIfAborted(),
+    ]) {
+      await eventStream(
+        async (stream) => {
+          await stream.close();
+          await workLate(stream);
+        },
+        { keepAlive: false },
+      ).text();
+    }
+    expect(handler).not.toHaveBeenCalled();
+
+    // The app's own timeout. Nobody left, so it is a failure.
+    const failure = new DOMException('The query took too long', 'AbortError');
+    await expect(failWith(failure)).rejects.toThrow();
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
+  });
+
+  it('reports what fails after the visitor left, but not their abort', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => {
+      setErrorHandler(null);
+      vi.restoreAllMocks();
+    });
+    /** Leaves while the callback waits for work that then fails. */
+    const leaveDuring = async (failWith: (reason: unknown) => unknown) => {
+      const visitor = new AbortController();
+      const { signal } = visitor;
+      const work = new Promise<void>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(failWith(signal.reason)));
+      });
+      eventStream(() => work, { signal, keepAlive: false });
+      // The callback starts in a microtask.
+      await Promise.resolve();
+      // A Node server aborts the request with a string.
+      visitor.abort('Client connection prematurely closed.');
+      await work.catch(() => {});
+    };
+
+    // What a call with the request's signal rejects with: the reason, an error around it (Void's
+    // `fetch()`), or the abort error of Anthropic's and OpenAI's SDKs.
+    for (const abortError of [
+      (reason: unknown) => reason,
+      (reason: unknown) => new Error('[GET] "/api/stats": <no response>', { cause: reason }),
+      () => Object.assign(new Error('Stopped'), { name: 'APIUserAbortError' }),
+      () => new Error('Request was aborted.'),
+    ]) {
+      await leaveDuring(abortError);
+    }
+    expect(handler).not.toHaveBeenCalled();
+
+    const failure = new Error('saving the cursor failed');
+    await leaveDuring(() => failure);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
   });
 
   it('sends an event without a data line for data set to undefined', async () => {

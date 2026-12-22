@@ -2,7 +2,7 @@ import { createElement, Suspense, use } from 'react';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { setErrorHandler } from '../../../void/src/runtime/error-handler.ts';
 import { DEFERRED_SHELL_DIGEST } from '../../src/runtime/deferred-shell.ts';
-import { renderReactPage } from '../../src/runtime/pages-server.ts';
+import { renderReactIslandHtml, renderReactPage } from '../../src/runtime/pages-server.ts';
 import { usePageQuery } from '../../src/runtime/use-page-query.ts';
 
 afterEach(() => {
@@ -243,5 +243,38 @@ it('does not report a streamed render that the visitor cancelled', async () => {
   await vi.waitFor(() =>
     expect(log).toHaveBeenCalledWith(expect.stringContaining('streamed render failed')),
   );
+  expect(handler).not.toHaveBeenCalled();
+});
+
+it('reports a failed boundary on an island page, and leaves a failed page to its caller', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const handler = vi.fn();
+  setErrorHandler(handler);
+  const request = new Request('http://localhost/');
+  const failure = new Error('widget failed');
+  function Widget(): never {
+    throw failure;
+  }
+  const pending = new Promise<string>(() => {});
+  // Void stops it once the shell is ready, which isn't a failure.
+  function Slow(): string {
+    return use(pending);
+  }
+  const page = [Widget, Slow].map((child) =>
+    createElement(Suspense, { key: child.name, fallback: 'Loading' }, createElement(child)),
+  );
+
+  expect(
+    await renderReactIslandHtml(createElement('main', null, page), undefined, { raw: request }),
+  ).toContain('Loading');
+  expect(handler).toHaveBeenCalledExactlyOnceWith(
+    failure,
+    expect.objectContaining({ source: 'request', request }),
+  );
+
+  handler.mockClear();
+  await expect(
+    renderReactIslandHtml(createElement(Widget), undefined, { raw: request }),
+  ).rejects.toBe(failure);
   expect(handler).not.toHaveBeenCalled();
 });

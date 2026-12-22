@@ -207,21 +207,33 @@ const ISLAND_SHELL_DONE =
 export async function renderReactIslandHtml(
   element: ReactElement,
   nonce: string | undefined,
+  request: { raw: Request },
 ): Promise<string> {
   const shellDone = new AbortController();
-  const stream = await renderToReadableStream(element, {
-    nonce: reactNonceOption(nonce),
-    signal: shellDone.signal,
-    onError(error) {
-      if (error !== ISLAND_SHELL_DONE) {
-        console.error(error);
-      }
-    },
-  });
-  // Unlike renderToString's `<!--$!-->` marker, an aborted boundary ships React's inline `$RT`
-  // and `$RX` scripts on 19.2 and later. They carry the nonce, but an app whose own policy has
-  // no nonce gets reports for them. The DOM ends up the same. `prerender` would avoid the
-  // scripts, but it takes neither a shell-ready point to abort at nor a nonce.
-  shellDone.abort(ISLAND_SHELL_DONE);
-  return new Response(stream).text();
+  const failures = new Set<unknown>();
+  try {
+    const stream = await renderToReadableStream(element, {
+      nonce: reactNonceOption(nonce),
+      signal: shellDone.signal,
+      onError(error) {
+        if (error !== ISLAND_SHELL_DONE) {
+          failures.add(error);
+        }
+      },
+    });
+    // Unlike renderToString's `<!--$!-->` marker, an aborted boundary ships React's inline `$RT`
+    // and `$RX` scripts on 19.2 and later. They carry the nonce, but an app whose own policy has
+    // no nonce gets reports for them. The DOM ends up the same. `prerender` would avoid the
+    // scripts, but it takes neither a shell-ready point to abort at nor a nonce.
+    shellDone.abort(ISLAND_SHELL_DONE);
+    return await new Response(stream).text();
+  } catch (error) {
+    // The caller logs the error that fails the page.
+    failures.delete(error);
+    throw error;
+  } finally {
+    for (const error of failures) {
+      logPageError(request.raw, 200, error, 'island page render failed');
+    }
+  }
 }

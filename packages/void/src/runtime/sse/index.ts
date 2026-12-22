@@ -1,3 +1,5 @@
+import { reportStreamError } from '../error-handler.ts';
+
 export type SseMessage = {
   data?: unknown;
   event?: string | undefined;
@@ -192,12 +194,35 @@ export function eventStream(
         await start(stream);
         await close();
       } catch (error) {
+        // A closed stream ends the callback's sends and the work that uses its signal. Any other
+        // error is the app's, also after the visitor left.
+        const signals = [signalController.signal, options.signal];
+        if (
+          !(error instanceof SseStreamClosedError) &&
+          !signals.some((signal) => signal && isAbortOf(signal, error))
+        ) {
+          reportStreamError('void/sse: the eventStream() callback failed.', error);
+        }
         await fail(error);
       }
     })();
   });
 
   return new Response(readable, { headers });
+}
+
+/**
+ * Whether `error` only says that `signal` was aborted. The cause counts too, because Void's
+ * `fetch()` rejects with an error of its own around the reason.
+ */
+function isAbortOf(signal: AbortSignal, error: unknown): boolean {
+  const isAbort = (value: unknown) =>
+    value === signal.reason ||
+    (value instanceof Error &&
+      // Libraries have their own class for it. Anthropic's is an `APIUserAbortError`. OpenAI's, and
+      // Anthropic's before it set a name, can only be told by the message.
+      (String(value.name).includes('Abort') || value.message === 'Request was aborted.'));
+  return signal.aborted && (isAbort(error) || (error instanceof Error && isAbort(error.cause)));
 }
 
 function buildSseHeaders(headers: HeadersInit | undefined): Headers {

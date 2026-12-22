@@ -421,12 +421,12 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
     base = server.base;
     browser = await launchPagesBrowser();
   }, 90_000);
-  function startBuiltServer() {
+  function startBuiltServer(env: Record<string, string> = {}) {
     return startServer(
       (port) =>
         (child = spawnTestServer(process.execPath, ['dist/ssr/index.js'], {
           cwd: fixture.root,
-          env: { ...process.env, PORT: String(port) },
+          env: { ...process.env, ...env, PORT: String(port) },
         })),
       30_000,
     );
@@ -1366,7 +1366,8 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
       '<!doctype html><title>Custom</title><h1>Custom server error</h1>',
     );
     await build();
-    server = await startBuiltServer();
+    // Vue throws a component's error in its development build only.
+    server = await startBuiltServer({ NODE_ENV: 'production' });
     const page = await browser.newPage();
     page.setDefaultTimeout(8000);
     try {
@@ -1375,6 +1376,15 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
       });
       expect(response.status).toBe(500);
       expect(await response.text()).toContain('Custom server error');
+
+      // Vue answers 200 without the failed component here. The other adapters answer 500.
+      expect(
+        await reportedDuring(async () => {
+          const failed = await fetch(server.base + '/nested/server');
+          expect(failed.status).toBe(framework === 'vue' ? 200 : 500);
+          await failed.text();
+        }),
+      ).toEqual([{ source: 'request', path: '/nested/server', message: 'SECRET_RENDER_MARKER' }]);
 
       const reports = await recordReports(page);
       const documentLoads = await visitWithFailingModule(page, server.base + '/');
