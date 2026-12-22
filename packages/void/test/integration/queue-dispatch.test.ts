@@ -272,7 +272,7 @@ export { __processQueue } from "virtual:void-routes";\n`,
     } as unknown as MessageBatch;
     await expect(
       generated.default.queue(batch, { calls: [] }, {} as ExecutionContext),
-    ).rejects.toThrow('queue: Handler failed');
+    ).rejects.toThrow('queue handler at queues/nodefault.ts has no default export');
     expect(ack).not.toHaveBeenCalled();
     expect(retry).not.toHaveBeenCalled();
     expect(batch.ackAll).not.toHaveBeenCalled();
@@ -377,7 +377,7 @@ export { __processQueue } from "virtual:void-routes";\n`,
         { calls: [], fail: 'order-emails', failure },
         {} as ExecutionContext,
       ),
-    ).rejects.toThrow('queue: Handler failed');
+    ).rejects.toBe(failure);
     expect(errorLog.mock.calls).toHaveLength(2);
     expect(errorLog.mock.calls[0]).toEqual([
       '[void] No unambiguous queue handler matches "project-unknown"',
