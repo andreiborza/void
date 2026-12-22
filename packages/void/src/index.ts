@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join, resolve } from 'pathslash';
+import { join, relative, resolve } from 'pathslash';
 import pc from 'picocolors';
 import type { BuildEnvironmentOptions, Plugin, Rolldown } from 'vite';
 import { analyzeApplicationSync, getNativeWorkerSourceFiles } from './application-analysis.ts';
@@ -305,6 +305,16 @@ export function voidPlugin(options?: {
   if (detected && hasInboundEmail) {
     throw new Error(
       'email: inbound email handlers are only supported in Void apps. Remove the email/ directory — `sendEmail` from void/email keeps working.',
+    );
+  }
+  if (
+    detected &&
+    paths.errorHandler &&
+    application.jobs.length === 0 &&
+    application.queues.length === 0
+  ) {
+    voidWarn(
+      `${relative(root, paths.errorHandler)} has no effect. In a framework app it gets the errors of crons/ and queues/ only.`,
     );
   }
 
