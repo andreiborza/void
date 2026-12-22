@@ -380,8 +380,7 @@ On [Node.js, Bun and Deno](../../integrations/nodejs-bun-deno.md#environment-var
 - These failures don't reach it either: an error inside Better Auth's own endpoints, a response from `ai.stream()`, `eventStream()` or `void/image`, a Suspense boundary on a React island page, and a Vue component in an app without an `_error` page.
 - A failed cron job or queue batch also throws to Cloudflare, so a tool that wraps the whole Worker sees it a second time. For a queue batch, that is the same error object. For a cron job, it is an `AggregateError` with the original errors in `errors`.
 - The handler also runs in development, while pages are prerendered, and in tests. Send errors only when a secret is set, as above. `import.meta.env.PROD` isn't enough, because [`createTestApp()`](../../guide/testing.md#built-app) and prerendering run the production build.
-- Framework apps, such as Astro or SvelteKit, handle their own request errors. There the handler gets the errors of `crons/`, `queues/` and `waitUntil()`. In Nuxt, Nitro and SvelteKit, import `defineErrorHandler` from `void/handler`. In Nuxt and Analog, add the [`void/nitro`](../../integrations/frameworks/nuxt.md) module, or the handler gets only the errors of `crons/` and `queues/`.
-- In a framework app with `crons/` or `queues/`, `void deploy` bundles the file a second time, for the jobs. Use relative imports or package names in it, and in the modules it imports. Path aliases such as `$lib` work in development and then fail the deploy.
+- Framework apps, such as Astro or SvelteKit, don't load this file.
 - On Cloudflare, a failure in a job's own `ctx.waitUntil()` goes to the platform and not to the handler. Use `waitUntil()` from `void`.
 
 **Signature:**

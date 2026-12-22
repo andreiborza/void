@@ -14,9 +14,6 @@ import { currentRequestResources } from '../request-local.ts';
  * it on its own.
  */
 
-/** @internal The dev triggers of framework apps run in Node, which can't load `void/_env`. */
-export { reportError, setErrorHandler } from '../error-handler.ts';
-
 const ORIGINAL_URL = VoidHeader.OriginalUrl.name.toLowerCase();
 
 /** A credential the runtime reads: the project token, the cron secret or the dev trigger token. */

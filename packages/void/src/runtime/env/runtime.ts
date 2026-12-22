@@ -20,10 +20,6 @@ import type { RuntimeEnv } from './raw.ts';
 
 export type { RuntimeEnv };
 
-/** @internal Generated framework Workers report what they catch. */
-export { checkErrorHandler, reportError, setErrorHandler } from '../error-handler.ts';
-import type { ErrorHandler } from '../error-handler.ts';
-
 /** @internal Reuse a resource only within the current runtime request. */
 export function getRuntimeRequestResource<T>(
   key: object,
@@ -52,16 +48,10 @@ export function withRuntimeEnv<T>(env: unknown, fn: () => T, host?: WaitUntilHos
 /**
  * @internal Run a framework's request (Astro, SvelteKit, Nuxt, React Router, TanStack
  * Start, vinext) or a framework app's cron or queue batch as one request. Void doesn't
- * carry D1 bookmarks for these, so `void/db` reads D1 from the primary. An entry bundled apart
- * from the app passes its own copy of `error.handler.ts`.
+ * carry D1 bookmarks for these, so `void/db` reads D1 from the primary.
  */
-export function withFrameworkRequest<T>(
-  env: unknown,
-  fn: () => T,
-  host?: WaitUntilHost,
-  errorHandler?: ErrorHandler,
-): T {
-  return enterRequest(env, fn, false, host, errorHandler);
+export function withFrameworkRequest<T>(env: unknown, fn: () => T, host?: WaitUntilHost): T {
+  return enterRequest(env, fn, false, host);
 }
 
 function enterRequest<T>(
@@ -69,11 +59,10 @@ function enterRequest<T>(
   fn: () => T,
   sharesD1Session: boolean,
   host: WaitUntilHost | undefined,
-  errorHandler?: ErrorHandler,
 ): T {
   const resolved = asEnv(env);
   const run = resolved ? () => envContext.run(resolved, fn) : fn;
-  return getRequestScope() ? run() : openRequest(run, sharesD1Session, host, errorHandler);
+  return getRequestScope() ? run() : openRequest(run, sharesD1Session, host);
 }
 
 /**

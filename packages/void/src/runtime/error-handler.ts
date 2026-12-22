@@ -1,9 +1,4 @@
-import {
-  inErrorHandler,
-  requestErrorHandler,
-  runErrorHandler,
-  waitUntil,
-} from './request-local.ts';
+import { inErrorHandler, runErrorHandler, waitUntil } from './request-local.ts';
 
 /** Where a failure that Void handled came from. */
 export type ErrorContext =
@@ -39,9 +34,7 @@ export type ErrorContext =
 export type ErrorHandler = (error: unknown, context: ErrorContext) => unknown;
 
 // On `globalThis`, so every bundled copy of this module, such as a page adapter's, finds the app's
-// handler. Only the app's own bundle sets it. The deployed jobs of a framework app are a second
-// bundle with its own copy of `error.handler.ts` and of its request locals, so they pass theirs to
-// the request they open.
+// handler.
 const ERROR_HANDLER_KEY: unique symbol = Symbol.for('void.errorHandler.v1');
 type ErrorHandlerStore = { [ERROR_HANDLER_KEY]?: ErrorHandler | null };
 
@@ -58,20 +51,16 @@ export function defineErrorHandler(handler: ErrorHandler): ErrorHandler {
  * file, so a dev server drops the handler of a deleted file.
  */
 export function setErrorHandler(handler: ErrorHandler | null): void {
-  (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY] = handler && checkErrorHandler(handler);
-}
-
-/** @internal Throws when the Worker starts, instead of on the first error. */
-export function checkErrorHandler(handler: ErrorHandler): ErrorHandler {
-  if (typeof handler !== 'function') {
+  // Throws when the Worker starts, instead of on the first error.
+  if (handler && typeof handler !== 'function') {
     throw new TypeError('error.handler.ts must default-export defineErrorHandler().');
   }
-  return handler;
+  (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY] = handler;
 }
 
 /** @internal Call once for each error of the app that Void catches. */
 export function reportError(error: unknown, context: ErrorContext): void {
-  const handler = requestErrorHandler() ?? (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY];
+  const handler = (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY];
   // A failure of the handler's own work is only logged. While a monitoring service is down, each
   // report would otherwise fail and cause the next one.
   if (!handler || inErrorHandler()) {

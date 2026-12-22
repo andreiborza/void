@@ -6,8 +6,6 @@
  * `globalThis`. Only that server-only module opens a request, so without it there is none.
  */
 
-import type { ErrorHandler } from './error-handler.ts';
-
 /** A value that lives for one request. */
 export interface RequestLocal<T> {
   /** This request's value. Runs `init` on the first read. Throws outside a request. */
@@ -31,8 +29,6 @@ export type RequestScopeView = {
   resources: RequestResources;
   /** Tracks `promise` for this request and hands it to the entry point's `waitUntil`. */
   waitUntil(promise: Promise<unknown>): void;
-  /** The `error.handler.ts` of the bundle that opened this request, if it isn't the app's own. */
-  errorHandler?: ErrorHandler | undefined;
   /** Set for `error.handler.ts` and the work it starts. */
   inErrorHandler?: true;
 };
@@ -62,11 +58,6 @@ function currentScope(): RequestScopeView | undefined {
 /** @internal Whether `error.handler.ts`, or work it started, is running. */
 export function inErrorHandler(): boolean {
   return currentScope()?.inErrorHandler === true;
-}
-
-/** @internal The handler that the current request's entry point brought. */
-export function requestErrorHandler(): ErrorHandler | undefined {
-  return currentScope()?.errorHandler;
 }
 
 /** @internal Run `error.handler.ts` in the current request, marked for `inErrorHandler()`. */

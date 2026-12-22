@@ -279,8 +279,7 @@ export function inferProjectBindings(
   if (!scanDirs && paths.workerExports) {
     addFile(paths.workerExports);
   }
-  // Framework apps set `scanDirs`, and their jobs load this file too.
-  if (paths.errorHandler) {
+  if (!scanDirs && paths.errorHandler) {
     addFile(paths.errorHandler);
   }
   const ssrEntry = getSsrServerEntryPath(root, paths);

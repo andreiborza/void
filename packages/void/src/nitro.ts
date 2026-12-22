@@ -6,7 +6,6 @@ import type { Plugin } from 'vite';
 import { bundleWorkerSqlDriver } from './cli/wrapper.ts';
 import { getDatabaseDialect, readConfig } from './config.ts';
 import { voidDbBundlerPlugin } from './plugin-drizzle.ts';
-import { errorHandlerImports } from './plugin-framework-triggers.ts';
 
 const envModuleFile = fileURLToPath(import.meta.resolve('#self/_env'));
 // The package's built modules, where the env runtime and its AsyncLocalStorage live.
@@ -53,9 +52,8 @@ function nitroModuleId(path: string): string {
  * request-scoped state works and void/db keeps one PostgreSQL or MySQL client per request instead
  * of one per query.
  */
-function requestScopePluginSource(errorHandler: ReadonlyArray<string>): string {
+function requestScopePluginSource(): string {
   return `import { getRuntimeEnv, withFrameworkRequest } from ${JSON.stringify(envModuleFile)};
-${errorHandler.join('\n')}
 
 // The request's own waitUntil, which Nitro's Cloudflare entry keeps alive with the Worker's ctx.
 // Node servers may have none; their process keeps the work running.
@@ -169,9 +167,7 @@ const voidNitroModule = {
     }
     // Each request runs as one request, so request-scoped state works and void/db keeps one
     // PostgreSQL or MySQL client per request. D1 reads stay on the primary.
-    options.virtual[REQUEST_SCOPE_PLUGIN] = requestScopePluginSource(
-      options.dev ? [] : errorHandlerImports(options.rootDir, envModuleFile),
-    );
+    options.virtual[REQUEST_SCOPE_PLUGIN] = requestScopePluginSource();
     options.plugins.push(REQUEST_SCOPE_PLUGIN);
     if (workerd) {
       plugins.push(nativeAsyncHooksPlugin);

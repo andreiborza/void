@@ -40,13 +40,13 @@ describe('inferProjectBindings', () => {
     expect(inferProjectBindings(root).needsKV).toBe(true);
   });
 
-  it('infers bindings used only in the error handler of a framework app', async () => {
+  it('infers bindings used only in the error handler', async () => {
     const root = await createTempRoot();
     await writeFile(
       join(root, 'error.handler.ts'),
       "import { kv } from 'void/kv'; export default (error) => kv.put('last-error', String(error));",
     );
-    expect(inferProjectBindings(root, undefined, ['src']).needsKV).toBe(true);
+    expect(inferProjectBindings(root).needsKV).toBe(true);
   });
 
   it('infers namespace auth use across the project without mistaking fetch aliases for auth', async () => {

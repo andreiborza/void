@@ -887,17 +887,7 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
   // Each cron run and queue batch runs as one request, as a Void app's do, so request-scoped state
   // starts fresh for each and void/db keeps one PostgreSQL or MySQL pool for the event instead of
   // opening one for each query. D1 reads stay on the primary, as in the framework's requests.
-  lines.push(
-    `import { withFrameworkRequest, reportError, checkErrorHandler } from ${JSON.stringify(envModuleFile)};`,
-    // This bundle has its own copy of error.handler.ts, which shares request locals with these jobs
-    // and not with the app, so it goes on the requests opened here and not in the app's place.
-    ...(paths.errorHandler
-      ? [
-          `import errorHandler from ${JSON.stringify(paths.errorHandler)};`,
-          'const __errorHandler = checkErrorHandler(errorHandler);',
-        ]
-      : ['const __errorHandler = undefined;']),
-  );
+  lines.push(`import { withFrameworkRequest } from ${JSON.stringify(envModuleFile)};`);
   // The app's entry loads env.ts when the Worker starts, and the copy of `void/env` that
   // registers it publishes its `_prepareEnv`. Jobs bundle their own copy apart from the app, so
   // they prepare the env through that one, and their reads serve the values it resolved.
@@ -929,10 +919,7 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
         `      } else {`,
         `        throw new Error(${JSON.stringify(`Cron handler at ${label} requires a callable default export`)});`,
         '      }',
-        '    })().catch((error) => {',
-        `      reportError(error, { source: "cron", cron: controller.cron, job: ${JSON.stringify(label)} });`,
-        '      throw error;',
-        '    }));',
+        '    })());',
         '  }',
       );
     }
@@ -942,7 +929,7 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
       '  if (errors.length) throw new AggregateError(errors, "Scheduled jobs failed");',
       '}',
       'export function handleScheduled(controller, env, ctx) {',
-      '  return withFrameworkRequest(env, () => __runScheduled(controller, env, ctx), ctx, __errorHandler);',
+      '  return withFrameworkRequest(env, () => __runScheduled(controller, env, ctx), ctx);',
       '}',
     );
   }
@@ -976,7 +963,6 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
       '    batch.retryAll();',
       '    throw new Error(`No unambiguous queue handler matches "${String(queueSuffix)}"`);',
       '  }',
-      '  try {',
       '  switch (__queueIndex) {',
     );
     for (let i = 0; i < features.queues.length; i++) {
@@ -995,13 +981,9 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
     }
     lines.push(
       '  }',
-      '  } catch (error) {',
-      `    reportError(error, { source: "queue", queue: ${JSON.stringify(queueNames)}[__queueIndex] });`,
-      '    throw error;',
-      '  }',
       '}',
       'export function handleQueue(batch, env, ctx) {',
-      '  return withFrameworkRequest(env, () => __runQueue(batch, env, ctx), ctx, __errorHandler);',
+      '  return withFrameworkRequest(env, () => __runQueue(batch, env, ctx), ctx);',
       '}',
       `
 export async function handleQueueRelay(payload, env, ctx) {

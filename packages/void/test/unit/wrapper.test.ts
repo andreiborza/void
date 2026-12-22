@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { createServer as createPgServer } from 'pglite-server';
 import { parseSync } from 'vite';
-import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { pathExists } from '../../../../test/path-exists.ts';
 import { createTestPostgres, emptyPostgresDataDir } from '../../../../test/postgres.ts';
 import {
@@ -529,10 +529,6 @@ describe('generated wrapper queue dispatch', () => {
       batch.ackAll();
     }`,
     );
-    await writeFile(
-      join(root, 'error.handler.ts'),
-      'export default (error, context) => globalThis.__reported?.(error, context);\n',
-    );
     await generateWrapper(root, 'index.mjs', root, {
       ...base,
       queues: [{ name: 'emails', filePath: 'emails.ts', bindingName: 'QUEUE_EMAILS' }],
@@ -583,39 +579,6 @@ describe('generated wrapper queue dispatch', () => {
       200,
     );
   });
-
-  it.each(['native', 'managed'])(
-    'keeps a %s batch alive until error.handler.ts has sent its error',
-    async (delivery) => {
-      const worker = await createRelayWorker();
-      vi.spyOn(console, 'error').mockImplementation(() => {});
-      const failure = new Error('handler failed');
-      const sent: Array<unknown> = [];
-      vi.stubGlobal('__reported', async (error: unknown, context: unknown) => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 5);
-        });
-        sent.push([error, context]);
-      });
-      onTestFinished(() => {
-        vi.unstubAllGlobals();
-      });
-      const kept: Array<Promise<unknown>> = [];
-      const ctx = { waitUntil: (promise: Promise<unknown>) => void kept.push(promise) };
-      const env = { __VOID_PROXY_TOKEN: 'token', calls: [], fail: failure };
-
-      if (delivery === 'managed') {
-        await worker.fetch(relayRequest('token'), env, ctx);
-      } else {
-        const message = { id: 'one', timestamp: new Date(0), ack() {}, retry() {} };
-        const batch = { queue: 'app-staging-emails', messages: [message, message] };
-        await expect(worker.queue(batch, env, ctx)).rejects.toBe(failure);
-      }
-      await Promise.all(kept);
-
-      expect(sent).toEqual([[failure, { source: 'queue', queue: 'emails' }]]);
-    },
-  );
 
   it('requires a configured token before invoking a managed queue consumer', async () => {
     const worker = await createRelayWorker();

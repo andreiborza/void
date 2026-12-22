@@ -25,10 +25,7 @@ import {
   getOriginalFrameworkEntry,
   hasVinextMiddleware,
 } from '../../src/plugin-framework-entry.ts';
-import {
-  frameworkErrorHandlerPath,
-  frameworkTriggersDispatchPath,
-} from '../../src/plugin-framework-triggers.ts';
+import { frameworkTriggersDispatchPath } from '../../src/plugin-framework-triggers.ts';
 
 vi.mock('../../src/plugin-cloudflare.ts', () => import('../helpers/cloudflare-vite-plugin.ts'));
 
@@ -499,7 +496,6 @@ export default {
   ...original,
   fetch(request, env, ctx) {
     return withFrameworkRequest(workerEnv, async () => {
-      await import(${JSON.stringify(frameworkErrorHandlerPath(root))});
       if (request.method === "POST") {
         const pathname = new URL(request.url).pathname;
         if (pathname === "/__void/scheduled" || pathname === "/__void/queue") {
@@ -546,7 +542,6 @@ export default {
   ...original,
   fetch(request, env, ctx) {
     return withFrameworkRequest(env, async () => {
-      await import(${JSON.stringify(frameworkErrorHandlerPath(root))});
       if (request.method === "POST") {
         const pathname = new URL(request.url).pathname;
         if (pathname === "/__void/scheduled" || pathname === "/__void/queue") {
@@ -793,7 +788,6 @@ export default {
   fetch(request, env, ctx) {
     return withFrameworkRequest(workerEnv, async () => {
       await _prepareEnv(env);
-      await import(${JSON.stringify(frameworkErrorHandlerPath(root))});
       if (request.method === "POST") {
         const pathname = new URL(request.url).pathname;
         if (pathname === "/__void/scheduled" || pathname === "/__void/queue") {
