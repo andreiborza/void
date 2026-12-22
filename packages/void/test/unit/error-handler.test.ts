@@ -31,22 +31,29 @@ describe('error handler', () => {
     expect(sent).toEqual([failure]);
   });
 
-  it('does not get errors of a request whose visitor left', async () => {
+  it('gets the failures of a request whose visitor left, but not the abort itself', async () => {
     const handler = vi.fn();
     setErrorHandler(handler);
     const visitor = new AbortController();
     const request = new Request('https://app.example/', { signal: visitor.signal });
-    // `@hono/node-server` aborts with a string, so the error has no name to go by.
-    visitor.abort('Client connection prematurely closed.');
-    const failure = await fetch('https://app.example/', { signal: request.signal }).catch(
-      (error: unknown) => error,
-    );
+    // `@hono/node-server` aborts with a string, and Hono wraps one that a route throws.
+    const reason = 'Client connection prematurely closed.';
+    visitor.abort(reason);
+    const failure = new Error('database is down');
 
     await withRuntimeEnv({}, async () => {
-      reportError(failure, { source: 'stream', request, errorId: 'id' });
+      for (const error of [
+        reason,
+        new Error(reason, { cause: reason }),
+        new DOMException('Stopped', 'AbortError'),
+        failure,
+      ]) {
+        reportError(error, { source: 'request', request, errorId: 'id' });
+      }
     });
 
-    expect(handler).not.toHaveBeenCalled();
+    expect(handler).toHaveBeenCalledOnce();
+    expect(handler).toHaveBeenCalledWith(failure, expect.objectContaining({ request }));
   });
 
   it('logs a handler that fails, and does not report it again', async () => {
