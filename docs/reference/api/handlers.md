@@ -367,7 +367,7 @@ On [Node.js, Bun and Deno](../../integrations/nodejs-bun-deno.md#environment-var
 | `live`      | A [live stream](../../guide/live.md) request failed.                                                                                                     | `request`                                   |
 | `queue`     | A queue consumer threw. Called for each attempt.                                                                                                         | `queue`, the name from `queues/`            |
 | `cron`      | A scheduled job threw.                                                                                                                                   | `cron`, the expression, and `job`, the file |
-| `waitUntil` | A promise passed to `waitUntil()` rejected.                                                                                                              |                                             |
+| `waitUntil` | A promise passed to `waitUntil()` from `void` rejected.                                                                                                  |                                             |
 
 `errorId` is the id that the [error page and the log](../../guide/pages-routing/errors.md#error-reports) show.
 
@@ -375,11 +375,13 @@ On [Node.js, Bun and Deno](../../integrations/nodejs-bun-deno.md#environment-var
 - It can't change the response, and Void still logs the error. If the handler or work it starts fails, Void only logs that.
 - **Queues.** If the handler sends errors through a queue, return early for that queue: `if (context.source === 'queue' && context.queue === 'errors') return;`. Otherwise each failed batch sends a new message while the monitoring service is down.
 - On native Cloudflare, a failed queue batch ends, and is retried, only after the promise settles. Add the [`queue_consumer_no_wait_for_wait_until`](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) compatibility flag to end it right away.
-- Expected responses, such as an `HTTPException`, `c.notFound()` or a usage limit, aren't errors here. Neither is a visitor who leaves during a response, or who stops an `ai.stream()` answer.
+- Expected responses, such as an `HTTPException`, `c.notFound()` or a usage limit, aren't errors here. Neither is a visitor who stops an `ai.stream()` answer. Once a visitor leaves, errors of their request only go to the log.
 - The handler doesn't get errors from email handlers, Workflows and Durable Object methods, which throw to the platform. It doesn't get errors inside Better Auth's own endpoints, which Better Auth logs and answers with a 500.
 - A failed cron job or queue batch also throws to Cloudflare, so a tool that wraps the whole Worker sees it a second time. For a queue batch, that is the same error object. For a cron job, it is an `AggregateError` with the original errors in `errors`.
 - The handler also runs in development, while pages are prerendered, and in tests. Send errors only when a secret is set, as above. `import.meta.env.PROD` isn't enough, because [`createTestApp()`](../../guide/testing.md#built-app) and prerendering run the production build.
-- Framework apps, such as Astro or SvelteKit, handle their own request errors. There the handler gets the errors of `crons/`, `queues/`, `waitUntil()` and `stream`. In Nuxt, Nitro and SvelteKit, import `defineErrorHandler` from `void/handler`.
+- Framework apps, such as Astro or SvelteKit, handle their own request errors. There the handler gets the errors of `crons/`, `queues/`, `waitUntil()` and `stream`. In Nuxt, Nitro and SvelteKit, import `defineErrorHandler` from `void/handler`. In Nuxt and Analog, add the [`void/nitro`](../../integrations/frameworks/nuxt.md) module, or the handler gets only the errors of `crons/` and `queues/`.
+- In a framework app with `crons/` or `queues/`, `void deploy` bundles the file a second time, for the jobs. Use relative imports or package names in it, and in the modules it imports. Path aliases such as `$lib` work in development and then fail the deploy.
+- On Cloudflare, a failure in a job's own `ctx.waitUntil()` goes to the platform and not to the handler. Use `waitUntil()` from `void`.
 
 **Signature:**
 
