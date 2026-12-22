@@ -376,6 +376,7 @@ export function createFrameworkPlugins(input: {
   //   one, so the wrapper sends these requests to the generated trigger dispatch before Astro
   //   sees them. A build never imports the dispatch file, which exists only in dev and embeds
   //   the dev-trigger token.
+  let astroDev = false;
   let astroDevTriggers = false;
   const astroServerEntryPlugin: Plugin | undefined =
     detected.name === 'astro'
@@ -401,7 +402,8 @@ export function createFrameworkPlugins(input: {
             },
           },
           configResolved(resolvedConfig) {
-            astroDevTriggers = resolvedConfig.command === 'serve' && hasOwnAstroMiddleware(root);
+            astroDev = resolvedConfig.command === 'serve';
+            astroDevTriggers = astroDev && hasOwnAstroMiddleware(root);
           },
           resolveId: {
             filter: { id: /^@astrojs\/cloudflare\/(?:entrypoints\/server(?:\.js)?|handler)$/ },
@@ -434,7 +436,7 @@ export function createFrameworkPlugins(input: {
                       `import { handleDevTrigger } from ${JSON.stringify(frameworkTriggersDispatchPath(root))};`,
                     ]
                   : []),
-                ...(this.environment.config.command === 'serve'
+                ...(astroDev
                   ? [`import ${JSON.stringify(frameworkErrorHandlerPath(root))};`]
                   : errorHandlerImports(root, envModuleFile)),
               ];
