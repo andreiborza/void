@@ -2336,7 +2336,7 @@ describe('forwardLiveStream', () => {
       ],
     });
   });
-  it('gives a failed forward to error.handler.ts, but not a visitor who left', async () => {
+  it('gives a failed forward to error.handler.ts', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const handler = vi.fn();
     setErrorHandler(handler);
@@ -2344,17 +2344,13 @@ describe('forwardLiveStream', () => {
       setErrorHandler(null);
       vi.restoreAllMocks();
     });
-    const visitor = new AbortController();
-    const request = new Request('https://host/live?connectionId=test-client-connection', {
-      signal: visitor.signal,
-    });
+    const request = new Request('https://host/live?connectionId=test-client-connection');
     const failure = new Error('owner unavailable');
-    const forward = (fetch: () => Promise<Response>) =>
-      forwardLiveStream(request, { authorize: () => {}, fetch });
 
-    await forward(() => Promise.reject(failure));
-    visitor.abort();
-    await forward(() => Promise.reject(visitor.signal.reason));
+    await forwardLiveStream(request, {
+      authorize: () => {},
+      fetch: () => Promise.reject(failure),
+    });
 
     expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'live', request });
   });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { withRuntimeEnv, withRuntimeRequest } from '../../src/runtime/env/runtime.ts';
-import { setErrorHandler } from '../../src/runtime/error-handler.ts';
+import { reportError, setErrorHandler } from '../../src/runtime/error-handler.ts';
 import { waitUntil } from '../../src/runtime/handler/index.ts';
 
 afterEach(() => {
@@ -29,6 +29,24 @@ describe('error handler', () => {
     await Promise.all(kept);
 
     expect(sent).toEqual([failure]);
+  });
+
+  it('does not get errors of a request whose visitor left', async () => {
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    const visitor = new AbortController();
+    const request = new Request('https://app.example/', { signal: visitor.signal });
+    // `@hono/node-server` aborts with a string, so the error has no name to go by.
+    visitor.abort('Client connection prematurely closed.');
+    const failure = await fetch('https://app.example/', { signal: request.signal }).catch(
+      (error: unknown) => error,
+    );
+
+    await withRuntimeEnv({}, async () => {
+      reportError(failure, { source: 'stream', request, errorId: 'id' });
+    });
+
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('logs a handler that fails, and does not report it again', async () => {
