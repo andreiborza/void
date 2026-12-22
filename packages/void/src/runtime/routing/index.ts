@@ -101,7 +101,7 @@ export async function serveNodeRequest(
 // Generated routes take Hono from here. Importing it by file path instead gives a dev Worker a
 // second copy beside the one this runtime imports, loaded as one request for each Hono file.
 export { Hono } from 'hono';
-export { reportError, setErrorHandler } from '../on-error.ts';
+export { reportError, setErrorHandler } from '../error-handler.ts';
 export { matchedRoutes } from 'hono/route';
 
 export function scopeMiddleware(

@@ -3,8 +3,8 @@ import { readAppCallScope } from '../app-call/state.ts';
 import { getUser } from '../auth/index.ts';
 import type { AuthUser } from '../auth/index.ts';
 import { getRawRuntimeEnv } from '../env/raw.ts';
+import { reportError } from '../error-handler.ts';
 import type { CloudContext, CloudEnv } from '../handler/index.ts';
-import { reportError } from '../on-error.ts';
 import {
   LIVE_TOPIC_MAX_PARTS,
   LIVE_TOPIC_PART_SIZE,

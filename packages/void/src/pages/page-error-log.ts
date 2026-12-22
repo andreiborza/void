@@ -1,5 +1,5 @@
+import { reportError } from '../runtime/error-handler.ts';
 import { logger } from '../runtime/log/index.ts';
-import { reportError } from '../runtime/on-error.ts';
 import { requestPageErrorId } from './page-error.ts';
 import type { PageError } from './types.ts';
 
