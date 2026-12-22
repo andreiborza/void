@@ -618,7 +618,7 @@ Extend the generated tsconfig in your project:
     "jsx": "react-jsx",
     "types": ["void/env"]
   },
-  "include": ["src", "routes", "middleware", "crons", "queues", "error.handler.ts"]
+  "include": ["src", "routes", "middleware", "crons", "queues"]
 }
 ```
 
