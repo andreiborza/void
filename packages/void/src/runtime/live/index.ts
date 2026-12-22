@@ -698,7 +698,7 @@ export async function forwardLiveStream(
         ),
     );
   } catch (error) {
-    return errorToResponse(error);
+    return errorToResponse(error, request);
   }
 }
 
@@ -976,7 +976,12 @@ function errorToResponse(error: unknown, request: Request): Response {
   // Hooks, bindings and the Durable Object can fail with internal details; log them
   // on the server and send clients a fixed message. Dev keeps the real message.
   console.error(error);
-  reportError(error, { source: 'live', request });
+  // A request forwarded with the visitor's signal fails when they leave.
+  const visitorLeft =
+    request.signal.aborted && error instanceof Error && error.name === 'AbortError';
+  if (!visitorLeft) {
+    reportError(error, { source: 'live', request });
+  }
   const message = liveDev
     ? error instanceof Error
       ? error.message

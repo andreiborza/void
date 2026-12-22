@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
+import { setErrorHandler } from '../../src/runtime/error-handler.ts';
 import type { CloudContext } from '../../src/runtime/handler/index.ts';
 import { __setLiveDev, defineLiveStream, forwardLiveStream } from '../../src/runtime/live/index.ts';
 import type { LiveControlOperationResult, LiveLimits } from '../../src/runtime/live/index.ts';
@@ -2334,6 +2335,28 @@ describe('forwardLiveStream', () => {
         { id: 'd', ok: true },
       ],
     });
+  });
+  it('gives a failed forward to error.handler.ts, but not a visitor who left', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => {
+      setErrorHandler(null);
+      vi.restoreAllMocks();
+    });
+    const visitor = new AbortController();
+    const request = new Request('https://host/live?connectionId=test-client-connection', {
+      signal: visitor.signal,
+    });
+    const failure = new Error('owner unavailable');
+    const forward = (fetch: () => Promise<Response>) =>
+      forwardLiveStream(request, { authorize: () => {}, fetch });
+
+    await forward(() => Promise.reject(failure));
+    visitor.abort();
+    await forward(() => Promise.reject(visitor.signal.reason));
+
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'live', request });
   });
   it('keeps only the connection ID when opening and stops malformed or oversized requests locally', async () => {
     const fetch = vi.fn(async (req: Request) => new Response(req.url));
