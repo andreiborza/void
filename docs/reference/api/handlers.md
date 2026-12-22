@@ -345,22 +345,26 @@ export default defineErrorHandler(async (error, context) => {
 
 `context.source` says what failed:
 
-| `source`    | What failed                                                               | Other fields            |
-| ----------- | ------------------------------------------------------------------------- | ----------------------- |
-| `request`   | A route, page or middleware threw, and Void answered with an error.       | `request`, `errorId`    |
-| `stream`    | A deferred prop or streamed render failed after the response had started. | `request`, `errorId`    |
-| `live`      | A [live stream](../../guide/live.md) request failed.                      | `request`               |
-| `queue`     | A queue consumer threw. Called for each attempt.                          | `queue`, the queue name |
-| `waitUntil` | A promise passed to `waitUntil()` rejected.                               |                         |
+| `source`    | What failed                                                                     | Other fields                                |
+| ----------- | ------------------------------------------------------------------------------- | ------------------------------------------- |
+| `request`   | A route, page or middleware threw.                                              | `request`, `errorId`                        |
+| `stream`    | A deferred prop or streamed render failed after the response had started.       | `request`, `errorId`                        |
+| `live`      | A [live stream](../../guide/live.md) request failed.                            | `request`                                   |
+| `image`     | An image from [`void/image`](../../guide/image-generation.md) failed to render. |                                             |
+| `queue`     | A queue consumer threw. Called for each attempt.                                | `queue`, the name from `queues/`            |
+| `cron`      | A scheduled job threw.                                                          | `cron`, the expression, and `job`, the file |
+| `waitUntil` | A promise passed to `waitUntil()` rejected.                                     |                                             |
 
 `errorId` is the id that the [error page and the log](../../guide/pages-routing/errors.md#error-reports) show.
 
 - The handler runs in the request or event that failed, so `requestLocal()` values are available. Void keeps the event alive for a promise it returns, as with `waitUntil()`, and responds without waiting for it. Code before the first `await` runs before the response, so keep it short.
 - On native Cloudflare, a failed queue batch ends, and is retried, only after that promise settles. Add the [`queue_consumer_no_wait_for_wait_until`](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) compatibility flag to end it right away.
-- It can't change the response, and Void still logs the error. If the handler itself fails, Void logs that too.
+- It can't change the response, and Void still logs the error. If the handler or work it starts fails, Void only logs that, so a monitoring service that is down can't cause a loop.
 - Expected responses, such as an `HTTPException` or `c.notFound()`, aren't errors here.
-- Errors that Void passes on aren't either: a failed cron job, email handler, Workflow or Durable Object method throws to the platform.
-- Framework apps, such as Astro or SvelteKit, handle their own request errors. There Void loads the file with `crons/` and `queues/`, and the handler gets queue and `waitUntil()` errors.
+- The handler doesn't get errors from email handlers, Workflows and Durable Object methods. They throw to the platform.
+- A failed cron job or queue batch also throws to Cloudflare, so a tool that wraps the whole Worker sees it a second time. For a cron job, that error is an `AggregateError` with the original errors in `errors`.
+- The handler also runs in development and while pages are prerendered. To send errors from production only, check `import.meta.env.PROD`, and remember that prerendering is part of a production build.
+- Framework apps, such as Astro or SvelteKit, handle their own request errors. There the handler gets the errors of `crons/` and `queues/`, and of `waitUntil()` work they start. Without either directory, Void ignores the file and prints a warning.
 
 **Signature:**
 
@@ -368,7 +372,9 @@ export default defineErrorHandler(async (error, context) => {
 type ErrorContext =
   | { source: 'request' | 'stream'; request: Request; errorId: string }
   | { source: 'live'; request: Request }
+  | { source: 'image' }
   | { source: 'queue'; queue: string }
+  | { source: 'cron'; cron: string; job: string }
   | { source: 'waitUntil' };
 
 type ErrorHandler = (error: unknown, context: ErrorContext) => unknown;
