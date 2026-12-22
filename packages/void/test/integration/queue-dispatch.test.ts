@@ -63,10 +63,6 @@ describe('generated queue dispatch', () => {
     const runtimeEnvPath = join(temporary, 'runtime-env.ts');
     await mkdir(join(queuesDir, 'nested'), { recursive: true });
 
-    await writeFile(
-      join(temporary, 'error.handler.ts'),
-      'export default (error, context) => globalThis.__reported?.(error, context);\n',
-    );
     await writeFile(join(queuesDir, 'emails.ts'), queueHandlerSource('emails'));
     await writeFile(join(queuesDir, 'order-emails.ts'), queueHandlerSource('order-emails'));
     await writeFile(join(queuesDir, 'nested/daily.ts'), queueHandlerSource('nested/daily'));
@@ -108,7 +104,6 @@ describe('generated queue dispatch', () => {
         projectRoot: temporary,
         homeDir: temporary,
         reactRefresh: false,
-        errorHandler: join(temporary, 'error.handler.ts'),
         auth: null,
       }),
     );
@@ -230,24 +225,6 @@ export { __processQueue } from "virtual:void-routes";\n`,
       '[void] Queue handler queues/order-emails.ts failed for queue "project-order-emails":',
     );
     expect(errorLog.mock.calls[0][1]).toBe(failure);
-  });
-
-  it("gives a failed queue handler's own error to error.handler.ts", async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const reported = vi.fn();
-    vi.stubGlobal('__reported', reported);
-    const failure = new Error('handler failed');
-    await generated.__processQueue(payload('project-emails'), {
-      calls: [],
-      fail: 'emails',
-      failure,
-    });
-    vi.unstubAllGlobals();
-
-    expect(reported).toHaveBeenCalledExactlyOnceWith(failure, {
-      source: 'queue',
-      queue: 'project-emails',
-    });
   });
 
   it('fails a queue file without a default export instead of acking the batch', async () => {

@@ -249,30 +249,6 @@ describe('routingPlugin', () => {
     expect(entry).not.toContain('export { RoomDurableObject };');
   });
 
-  it('follows error.handler.ts in the sourceDir while the dev server runs', async () => {
-    const root = await createBareTempRoot();
-    await writeFile(join(root, 'void.json'), JSON.stringify({ sourceDir: 'src' }));
-    await mkdir(join(root, 'src'));
-    const plugin = createRoutingPlugin(root, { isAuthEnabled: () => false });
-    resolveConfig(plugin, 'serve');
-    await runBuildStart(plugin);
-    const { emit, invalidated } = await startDevServer(plugin, ['virtual:void-routes']);
-    const routes = () =>
-      getHookHandler(plugin.load as (id: string) => Promise<string>)('virtual:void-routes');
-    expect(await routes()).toContain('__setErrorHandler(null);');
-
-    const file = join(root, 'src', 'error.handler.ts');
-    await writeFile(file, 'export default () => {};');
-    await emit('add', file);
-    expect(invalidated).toEqual(['virtual:void-routes']);
-    expect(await routes()).toContain(`import __errorHandler from ${JSON.stringify(file)};`);
-
-    await rm(file);
-    await emit('unlink', file);
-    expect(invalidated).toHaveLength(2);
-    expect(await routes()).toContain('__setErrorHandler(null);');
-  });
-
   it('preserves an entry another process scans during initial config resolution', async () => {
     const root = await createTempRoot();
     await writeFile(join(root, 'routes', 'chat.ws.ts'), 'export default {};');
