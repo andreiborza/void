@@ -1,5 +1,6 @@
 import { bytesToBase64 } from '../../shared/base64.ts';
 import { cfAccessHeaders } from '../../shared/cf-access.ts';
+import { captureAsyncContext } from '../async-context.ts';
 import { getRawRuntimeEnv } from '../env/raw.ts';
 import type { RuntimeEnv } from '../env/raw.ts';
 import { UsageLimit, limitFromResponse } from '../limits/index.ts';
@@ -703,6 +704,7 @@ function streamResponse(
   cancellation?: AbortSignal | null,
 ): Response {
   const reader = body.getReader();
+  const inRequestContext = captureAsyncContext();
   const tracked = trackResponseBody('void/ai: the generation failed.');
   const lastBoundary = sseBoundaryScanner();
   const maxPendingBytes = 1024 * 1024;
@@ -784,7 +786,7 @@ function streamResponse(
           }
           const limit = classifyAiLimit(error);
           if (!limit && !cancellation?.aborted) {
-            tracked.fail(error);
+            inRequestContext(() => tracked.fail(error));
           }
           if (partialSent) {
             controller.error(error);

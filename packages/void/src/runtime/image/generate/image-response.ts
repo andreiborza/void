@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { captureAsyncContext } from '../../async-context.ts';
 import { trackResponseBody } from '../../stream-error.ts';
 import type { TrackedResponseBody } from '../../stream-error.ts';
 import { prepareImageInput } from './input.ts';
@@ -40,10 +40,11 @@ export class ImageResponse<
 
     // The body is read after the handler returns. Rendering in the constructor's
     // async context keeps the request's env, user and database for components.
-    const inRequestScope = AsyncLocalStorage.snapshot();
+    const inRequestContext = captureAsyncContext();
     super(
       lazyImageBody(
-        () => inRequestScope(() => renderImage(input, imageOptions)),
+        inRequestContext,
+        () => renderImage(input, imageOptions),
         trackResponseBody('void/image: failed to render the image.'),
       ),
       { status, statusText, headers },
@@ -52,6 +53,7 @@ export class ImageResponse<
 }
 
 function lazyImageBody(
+  inRequestContext: <T>(fn: () => T) => T,
   render: () => Promise<Uint8Array>,
   tracked: TrackedResponseBody,
 ): ReadableStream<Uint8Array> {
@@ -64,14 +66,14 @@ function lazyImageBody(
         }
         started = true;
         try {
-          const image = await render();
+          const image = await inRequestContext(render);
           if (tracked.cancelled) {
             return;
           }
           controller.enqueue(image);
           controller.close();
         } catch (error) {
-          tracked.fail(error);
+          inRequestContext(() => tracked.fail(error));
           // Has no effect once the body is cancelled.
           controller.error(error);
         }

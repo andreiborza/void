@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { reportError } from './error-handler.ts';
 
 /** @internal See `trackResponseBody()`. */
@@ -13,12 +12,11 @@ export type TrackedResponseBody = {
 
 /**
  * @internal For every helper whose response body can fail after the response has started, when
- * nothing else can see the error. Call it in the request: a body is read outside the request's
- * async context, and the report runs in this one. A usage limit is an expected answer, so
+ * nothing else can see the error. `fail()` must run in the request's async context, which a body
+ * that is read after the handler returned has to keep. A usage limit is an expected answer, so
  * `error.handler.ts` doesn't get it.
  */
 export function trackResponseBody(message: string): TrackedResponseBody {
-  const inRequestScope = AsyncLocalStorage.snapshot();
   let cancelled = false;
   return {
     get cancelled() {
@@ -34,7 +32,7 @@ export function trackResponseBody(message: string): TrackedResponseBody {
       console.error(message, error);
       // By name, because an app can bundle more than one copy of the class.
       if (!(error instanceof Error && error.name === 'UsageLimit')) {
-        inRequestScope(() => reportError(error, { source: 'stream' }));
+        reportError(error, { source: 'stream' });
       }
     },
   };
