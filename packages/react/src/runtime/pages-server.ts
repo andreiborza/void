@@ -143,6 +143,7 @@ export async function renderReactPage({
   // instead when they happen before the shell, so the caller serves its error page.
   let shellError: { error: unknown } | undefined;
   let shellSent = false;
+  let visitorLeft = false;
   const deferredAbort = pageObj.deferredKeys ? new AbortController() : undefined;
   // A lazy component in a boundary that fails never renders, so the head stops waiting for it.
   let failRender: (() => void) | undefined;
@@ -162,7 +163,8 @@ export async function renderReactPage({
         return DEFERRED_SHELL_DIGEST;
       }
       if (shellSent) {
-        logPageError(request, 500, error, 'streamed render failed', 'stream');
+        // Cancelling the response makes React fail each pending boundary. The app did not.
+        logPageError(request, 500, error, 'streamed render failed', visitorLeft ? null : 'stream');
         return;
       }
       shellError ??= { error };
@@ -187,7 +189,9 @@ export async function renderReactPage({
     renderedCss,
     head: preambleScript,
   });
-  return concatStreams([textStream(shell.start), appStream, textStream(shell.end)]);
+  return concatStreams([textStream(shell.start), appStream, textStream(shell.end)], () => {
+    visitorLeft = true;
+  });
 }
 
 // In dev, React shows this as the boundary's reason for switching to client rendering.
@@ -203,17 +207,39 @@ const ISLAND_SHELL_DONE =
 export async function renderReactIslandHtml(
   element: ReactElement,
   nonce: string | undefined,
+  request: { raw: Request },
 ): Promise<string> {
   const shellDone = new AbortController();
-  const stream = await renderToReadableStream(element, {
-    nonce: reactNonceOption(nonce),
-    signal: shellDone.signal,
-    onError(error) {
-      if (error !== ISLAND_SHELL_DONE) {
-        console.error(error);
-      }
-    },
-  });
+  // The caller logs the error that rejects the render, so hold the others until it is known.
+  let held: Array<unknown> | undefined = [];
+  const logFailure = (error: unknown) =>
+    logPageError(request.raw, 200, error, 'island page render failed');
+  const logHeld = (rejection?: { error: unknown }) => {
+    const failures = held ?? [];
+    held = undefined;
+    failures.filter((error) => !rejection || error !== rejection.error).forEach(logFailure);
+  };
+  let stream: ReadableStream<Uint8Array>;
+  try {
+    stream = await renderToReadableStream(element, {
+      nonce: reactNonceOption(nonce),
+      signal: shellDone.signal,
+      onError(error) {
+        if (error === ISLAND_SHELL_DONE) {
+          return;
+        }
+        if (held) {
+          held.push(error);
+        } else {
+          logFailure(error);
+        }
+      },
+    });
+  } catch (error) {
+    logHeld({ error });
+    throw error;
+  }
+  logHeld();
   // Unlike renderToString's `<!--$!-->` marker, an aborted boundary ships React's inline `$RT`
   // and `$RX` scripts on 19.2 and later. They carry the nonce, but an app whose own policy has
   // no nonce gets reports for them. The DOM ends up the same. `prerender` would avoid the

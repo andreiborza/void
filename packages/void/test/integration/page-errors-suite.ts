@@ -88,6 +88,10 @@ function pageErrorsSuite(framework: PageErrorsFramework): void {
       'middleware/shared.ts',
       `import { defineMiddleware } from 'void/handler'; export default defineMiddleware(async (c,next)=>{c.set('shared',{viewer:'alice',...(c.req.header('X-Test-No-Root') ? { noRoot: true } : {}),...(c.req.header('X-Test-Broken-Error') ? { brokenError: true } : {})}); c.header('X-Security','retained'); const guard=c.req.header('X-Test-Guard'); if(guard==='not-found') return c.notFound(); if(guard==='explicit') return c.text('Hidden by guard',404); const page=c.isPageRequest(); await next(); if(guard==='after-not-found') c.res=await c.notFound(); c.header('X-Page-Request',String(page));});`,
     );
+    await write(
+      'error.handler.ts',
+      `import { defineErrorHandler } from 'void'; export default defineErrorHandler((error, context) => { console.log('reported ' + JSON.stringify({ source: context.source, path: new URL(context.request.url).pathname, message: error?.message })); });`,
+    );
     await write('pages/style.css', 'nav { color: rgb(20, 80, 100); }');
     await write(
       'middleware/status.ts',
@@ -417,12 +421,12 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
     base = server.base;
     browser = await launchPagesBrowser();
   }, 90_000);
-  function startBuiltServer() {
+  function startBuiltServer(env: Record<string, string> = {}) {
     return startServer(
       (port) =>
         (child = spawnTestServer(process.execPath, ['dist/ssr/index.js'], {
           cwd: fixture.root,
-          env: { ...process.env, PORT: String(port) },
+          env: { ...process.env, ...env, PORT: String(port) },
         })),
       30_000,
     );
@@ -444,6 +448,18 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
     return line
       ? (JSON.parse(line.slice(line.indexOf('{'))) as Record<string, unknown>)
       : undefined;
+  }
+  /** What `error.handler.ts` got while `run` was running. */
+  async function reportedDuring(run: () => Promise<unknown>) {
+    const reported = () =>
+      Array.from(
+        server.output().matchAll(/reported (\{.*\})/g),
+        ([, json]) => JSON.parse(json) as { source: string; path: string; message: string },
+      );
+    const before = reported().length;
+    await run();
+    await expect.poll(() => reported().length).toBeGreaterThan(before);
+    return reported().slice(before);
   }
   /** Records what boundaries pass to reportError(), before any app code runs. */
   async function recordReports(page: Page) {
@@ -703,6 +719,33 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
         });
     },
   );
+
+  it('gives each server error to error.handler.ts once', async () => {
+    const load = (path: string, headers = {}) =>
+      reportedDuring(async () => {
+        const response = await fetch(base + path, { headers: { Accept: 'text/html', ...headers } });
+        await response.text();
+      });
+    expect(await load('/items/unexpected')).toEqual([
+      { source: 'request', path: '/items/unexpected', message: 'SECRET_SERVER_MARKER' },
+    ]);
+    expect(await load('/nested/server')).toEqual([
+      { source: 'request', path: '/nested/server', message: 'SECRET_RENDER_MARKER' },
+    ]);
+    expect(await load('/deferred-error/plain')).toEqual([
+      { source: 'stream', path: '/deferred-error/plain', message: 'SECRET_DEFERRED_MARKER' },
+    ]);
+    // The page's error and the one from _error, without Void's wrapper around the second.
+    expect(
+      await load('/items/unexpected', {
+        'X-Test-Error-Status': 'plain',
+        'X-Test-Broken-Error': 'true',
+      }),
+    ).toEqual([
+      { source: 'request', path: '/items/unexpected', message: 'SECRET_MIDDLEWARE_MARKER' },
+      { source: 'request', path: '/items/unexpected', message: 'SECRET_TERMINAL' },
+    ]);
+  });
 
   it('gives each server error a random id off Cloudflare', async () => {
     const ids: Array<unknown> = [];
@@ -1323,7 +1366,8 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
       '<!doctype html><title>Custom</title><h1>Custom server error</h1>',
     );
     await build();
-    server = await startBuiltServer();
+    // Vue throws a component's error in its development build only.
+    server = await startBuiltServer({ NODE_ENV: 'production' });
     const page = await browser.newPage();
     page.setDefaultTimeout(8000);
     try {
@@ -1332,6 +1376,15 @@ ${httpExceptionImport}export const loader = defineHandler(() => ({ usage: defer(
       });
       expect(response.status).toBe(500);
       expect(await response.text()).toContain('Custom server error');
+
+      // Vue answers 200 without the failed component here. The other adapters answer 500.
+      expect(
+        await reportedDuring(async () => {
+          const failed = await fetch(server.base + '/nested/server');
+          expect(failed.status).toBe(framework === 'vue' ? 200 : 500);
+          await failed.text();
+        }),
+      ).toEqual([{ source: 'request', path: '/nested/server', message: 'SECRET_RENDER_MARKER' }]);
 
       const reports = await recordReports(page);
       const documentLoads = await visitWithFailingModule(page, server.base + '/');

@@ -27,6 +27,11 @@ async function requestApp(root, request) {
 }
 
 export function generateSsrRender(appSetup: AppSetupModule | undefined): string {
+  // Without a handler, Vue's production build logs a component's error itself and renders the rest
+  // of the page. Its development build throws, so the check matches the one in Vue.
+  const logUnhandled = `else if (process.env.NODE_ENV === "production") app.config.errorHandler = error => {
+    logPageError(request.raw, 200, error, "component failed to render");
+  };`;
   const handler = appSetup
     ? `const setupErrorHandler = app.config.errorHandler;
   const boundary = boundaryManifest.pages[pageObj.component];
@@ -40,8 +45,10 @@ export function generateSsrRender(appSetup: AppSetupModule | undefined): string 
     } catch (error) {
       renderFailure ??= { error };
     }
-  };`
-    : 'if (Object.keys(boundaryManifest.plans).length) app.config.errorHandler = error => { renderFailure ??= { error }; };';
+  };
+  ${logUnhandled}`
+    : `if (Object.keys(boundaryManifest.plans).length) app.config.errorHandler = error => { renderFailure ??= { error }; };
+  ${logUnhandled}`;
   return `let renderFailure;
   ${handler}
   // @vitejs/plugin-vue adds each SFC that renders to \`modules\`.

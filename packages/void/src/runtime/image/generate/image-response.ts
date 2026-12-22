@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { reportError } from '../../error-handler.ts';
 import { prepareImageInput } from './input.ts';
 import { renderImage, resolveOgImageOptions } from './render-image.ts';
 import type { RenderOgImageOptions } from './render-image.ts';
@@ -40,13 +41,22 @@ export class ImageResponse<
     // async context keeps the request's env, user and database for components.
     const inRequestScope = AsyncLocalStorage.snapshot();
     super(
-      lazyImageBody(() => inRequestScope(() => renderImage(input, imageOptions))),
+      lazyImageBody(
+        () => inRequestScope(() => renderImage(input, imageOptions)),
+        (error) => {
+          console.error('void/image: failed to render the image.', error);
+          inRequestScope(() => reportError(error, { source: 'image' }));
+        },
+      ),
       { status, statusText, headers },
     );
   }
 }
 
-function lazyImageBody(render: () => Promise<Uint8Array>): ReadableStream<Uint8Array> {
+function lazyImageBody(
+  render: () => Promise<Uint8Array>,
+  onError: (error: unknown) => void,
+): ReadableStream<Uint8Array> {
   let started = false;
   let cancelled = false;
   return new ReadableStream<Uint8Array>(
@@ -67,7 +77,7 @@ function lazyImageBody(render: () => Promise<Uint8Array>): ReadableStream<Uint8A
           if (cancelled) {
             return;
           }
-          console.error('void/image: failed to render the image.', error);
+          onError(error);
           controller.error(error);
         }
       },

@@ -1,5 +1,6 @@
 export function concatStreams(
   streams: ReadonlyArray<ReadableStream<Uint8Array>>,
+  onCancel?: () => void,
 ): ReadableStream<Uint8Array> {
   let index = 0;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -45,6 +46,7 @@ export function concatStreams(
       },
       async cancel(reason) {
         cancelled = true;
+        onCancel?.();
         await cancelRemaining(reason);
       },
     },
