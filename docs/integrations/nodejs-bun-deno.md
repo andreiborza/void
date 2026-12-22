@@ -75,7 +75,7 @@ dist/
       ...
 ```
 
-- **`app.js`:** exports the Hono app instance. Use it for programmatic embedding, testing, or custom server setups.
+- **`app.js`:** exports the Hono app instance, and `scheduled` for [cron jobs](#no-cron-job-runtime). Use it for programmatic embedding, testing, or custom server setups.
 - **`index.js`:** imports `app.js` and starts the server. This is what you run in production.
 
 For Node.js and Bun, the build stores Brotli and gzip copies of client assets in `dist/ssr/.void-precompressed`. Keep that directory when you deploy the server so it can send compressed assets to clients that accept them. If a CDN or reverse proxy already compresses responses, set [`precompress`](../reference/config.md#precompress) to `false` to skip this build step.
@@ -129,7 +129,15 @@ WebSocket route files (`*.ws.ts`) require Cloudflare. You can still use the `voi
 
 ### No cron job runtime
 
-To run [cron jobs](../guide/jobs.md) from `crons/`, call the exported `scheduled` handler from your hosting platform's scheduler, a systemd timer, or a library such as `node-cron`.
+To run [cron jobs](../guide/jobs.md) from `crons/`, call the `scheduled` function that `app.js` exports from your hosting platform's scheduler, a systemd timer, or a library such as `node-cron`:
+
+```js
+import { scheduled } from './dist/ssr/app.js';
+
+await scheduled({ cron: '0 * * * *', scheduledTime: Date.now() });
+```
+
+It runs each job that exports this cron expression, and rejects if one fails. It settles after the jobs' `waitUntil()` work and [`error.handler.ts`](../reference/api/handlers.md#defineerrorhandler-handler), so a script can exit then.
 
 ### No inbound email
 

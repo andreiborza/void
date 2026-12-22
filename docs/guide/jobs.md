@@ -52,6 +52,8 @@ export default defineScheduled(async (controller) => {
 });
 ```
 
+Void logs a job that throws. To send its error to a monitoring service, add an [`error.handler.ts`](../reference/api/handlers.md#defineerrorhandler-handler) file.
+
 On a Void platform, an app deployed with an older version of Void runs its middleware before each job until you deploy it again. If that middleware redirects, the job doesn't run and the platform logs the run as failed.
 
 ## Local development
