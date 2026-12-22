@@ -332,12 +332,22 @@ function waitUntil(promise: Promise<unknown>): void;
 Defines a function that gets each server error Void handles for you, so you can send it to an error monitoring service. Default-export it from `error.handler.ts` in your app's source directory (the project root by default):
 
 ```ts
+// env.ts
+import { defineEnv, string } from 'void/env';
+
+export default defineEnv({
+  // Optional, because reading a required value that isn't set throws.
+  ERROR_REPORT_URL: string().optional(),
+});
+```
+
+```ts
 // error.handler.ts
 import { defineErrorHandler } from 'void';
 import { env } from 'void/env';
 
 export default defineErrorHandler(async (error, context) => {
-  // Unset in development and tests, so only the deployed app sends errors.
+  // Set only in production, so development and tests send nothing.
   if (!env.ERROR_REPORT_URL) return;
   await fetch(env.ERROR_REPORT_URL, {
     method: 'POST',
@@ -345,6 +355,8 @@ export default defineErrorHandler(async (error, context) => {
   });
 });
 ```
+
+On [Node.js, Bun and Deno](../../integrations/nodejs-bun-deno.md#environment-variables), `void/env` isn't available. Leave out `env.ts` and read `process.env.ERROR_REPORT_URL` instead.
 
 `context.source` says what failed:
 
@@ -363,7 +375,7 @@ export default defineErrorHandler(async (error, context) => {
 - It can't change the response, and Void still logs the error. If the handler or work it starts fails, Void only logs that.
 - **Queues.** If the handler sends errors through a queue, return early for that queue: `if (context.source === 'queue' && context.queue === 'errors') return;`. Otherwise each failed batch sends a new message while the monitoring service is down.
 - On native Cloudflare, a failed queue batch ends, and is retried, only after the promise settles. Add the [`queue_consumer_no_wait_for_wait_until`](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) compatibility flag to end it right away.
-- Expected responses, such as an `HTTPException`, `c.notFound()` or a usage limit, aren't errors here. Neither is a visitor who leaves during a response.
+- Expected responses, such as an `HTTPException`, `c.notFound()` or a usage limit, aren't errors here. Neither is a visitor who leaves during a response, or who stops an `ai.stream()` answer.
 - The handler doesn't get errors from email handlers, Workflows and Durable Object methods, which throw to the platform. It doesn't get errors inside Better Auth's own endpoints, which Better Auth logs and answers with a 500.
 - A failed cron job or queue batch also throws to Cloudflare, so a tool that wraps the whole Worker sees it a second time. For a queue batch, that is the same error object. For a cron job, it is an `AggregateError` with the original errors in `errors`.
 - The handler also runs in development, while pages are prerendered, and in tests. Send errors only when a secret is set, as above. `import.meta.env.PROD` isn't enough, because [`createTestApp()`](../../guide/testing.md#built-app) and prerendering run the production build.
