@@ -89,7 +89,7 @@ export default defineQueue(async () => { throw new Error('queue failed'); });
 `,
 };
 
-async function createApp() {
+async function createApp(files: Record<string, string> = APP) {
   const { root, cleanup } = await createIsolatedPlayground(REPO, 'playground/react-pages');
   onTestFinished(cleanup);
   for (const path of ['db', 'middleware', 'pages', 'public', 'routes', 'src']) {
@@ -100,7 +100,7 @@ async function createApp() {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, source);
   };
-  for (const [path, source] of Object.entries(APP)) {
+  for (const [path, source] of Object.entries(files)) {
     await write(path, source);
   }
   return { root, write };
@@ -150,12 +150,39 @@ it('gives each error Void handles in a built app to error.handler.ts once', asyn
     'Error: render failed': { source: 'stream', path: '/streamed', errorId },
     'Error: live failed': { source: 'live', path: '/api/live' },
     'Error: background failed': { source: 'waitUntil' },
-    'Error: queue failed': { source: 'queue', queue: expect.any(String) },
+    'Error: queue failed': { source: 'queue', queue: 'emails' },
   });
   // Void's own log line shows the same id.
   for (const { errorId: id } of errors.filter((error) => error.errorId)) {
     expect(output()).toContain(`"id":"${id}"`);
   }
+}, 60_000);
+
+it('gets a route error in an app without pages', async () => {
+  const { root } = await createApp({
+    'vite.config.ts':
+      "import { voidPlugin } from 'void'; export default { plugins: [voidPlugin()] };",
+    'void.config.ts': 'export default {};',
+    'routes/index.ts': 'export const GET = () => "ok";',
+    'routes/api/route.ts': APP['routes/api/route.ts'],
+    'routes/api/missing.ts': APP['routes/api/missing.ts'],
+    'error.handler.ts': errorHandler('reported '),
+  });
+  await execFileAsync('vp', ['run', 'build'], { cwd: root, stdio: 'pipe' });
+  const { load, reported } = await serve(root, 'preview');
+
+  expect(await load('/api/missing')).toBe(404);
+  expect(await load('/api/route')).toBe(500);
+  await expect
+    .poll(() => reported('reported '))
+    .toEqual([
+      {
+        source: 'request',
+        path: '/api/route',
+        errorId: expect.any(String),
+        message: 'Error: route failed',
+      },
+    ]);
 }, 60_000);
 
 it('follows error.handler.ts while the dev server runs', async () => {

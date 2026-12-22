@@ -171,7 +171,7 @@ export const isDirectoryDenial = (request: Request): boolean => directoryDenials
 type NotFoundOrigin = 'miss' | 'rewritten-miss' | 'guard' | 'endpoint';
 
 // Match Hono's default response for apps that do not install a Pages error handler.
-const defaultDirectoryError: ErrorHandler = (error, c) => {
+const defaultError: ErrorHandler = (error, c) => {
   if ('getResponse' in error) {
     const response = error.getResponse();
     return c.newResponse(response.body, response);
@@ -212,7 +212,8 @@ export function createRoutingRuntime(
   const trackedCopies = new WeakSet<Response | ReadableStream>();
   const compressedHeadCandidates = new WeakSet<Response>();
   const guardErrors = new WeakMap<Context, Error>();
-  let onError = defaultDirectoryError;
+  let onError = defaultError;
+  app.onError(defaultError);
   const trackBody = (c: Context, body: ReadableStream | null, origin: NotFoundOrigin): void => {
     if (!body) {
       return;
