@@ -137,7 +137,7 @@ import { scheduled } from './dist/ssr/app.js';
 await scheduled({ cron: '0 * * * *', scheduledTime: Date.now() });
 ```
 
-It runs each job that exports this cron expression, and rejects if one fails. It settles after the jobs' `waitUntil()` work and [`error.handler.ts`](../reference/api/handlers.md#defineerrorhandler-handler), so a script can exit then.
+It runs each job that exports this cron expression, and rejects if one fails or if no job exports it. It settles after the jobs' `waitUntil()` work and [`error.handler.ts`](../reference/api/handlers.md#defineerrorhandler-handler), so a script can exit then.
 
 A job gets `process.env` as `env`, and a `ctx` whose `waitUntil()` works like the one from `void`. To pass your own, call `scheduled(controller, env, ctx)`.
 

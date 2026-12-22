@@ -233,6 +233,7 @@ export default async (error, context) => {
 };
 `,
     'job.mjs': `import { scheduled } from './dist/ssr/app.js';
+await scheduled({ cron: '0 0 * * *', scheduledTime: Date.now() }).catch((error) => console.error(error.message));
 await scheduled({ cron: '0 * * * *', scheduledTime: Date.now() }).catch(() => process.exit(3));
 `,
   });
@@ -245,6 +246,7 @@ await scheduled({ cron: '0 * * * *', scheduledTime: Date.now() }).catch(() => pr
     env: { ...process.env, RUN_ID: 'run-1' },
   });
   expect(job.status, job.stderr).toBe(3);
+  expect(job.stderr).toContain('No cron handler matches "0 0 * * *"');
   expect(JSON.parse(job.stdout.replace('reported ', ''))).toEqual({
     source: 'cron',
     cron: '0 * * * *',

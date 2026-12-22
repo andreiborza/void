@@ -779,6 +779,10 @@ export function compileRouteTable(
       );
     }
     lines.push(
+      // The caller types the expression on a Node target. Cloudflare takes it from the build.
+      ...(options.nodeTarget
+        ? ['  if (!tasks.length) throw new Error(`No cron handler matches "${controller.cron}"`);']
+        : []),
       '  const failures = (await Promise.all(tasks)).filter(Boolean);',
       '  if (failures.length) {',
       '    throw new AggregateError(failures.map((failure) => failure.error), `Scheduled jobs failed: ${failures.map((failure) => failure.job).join(", ")}`);',
@@ -794,7 +798,12 @@ export function compileRouteTable(
       '',
     );
   } else {
-    lines.push('export async function scheduled() {}', '');
+    lines.push(
+      options.nodeTarget
+        ? 'export async function scheduled(controller) { throw new Error(`No cron handler matches "${controller.cron}"`); }'
+        : 'export async function scheduled() {}',
+      '',
+    );
   }
 
   const triggers: Array<string> = [];
