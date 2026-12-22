@@ -9,6 +9,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { reportError } from './error-handler.ts';
+import type { ErrorHandler } from './error-handler.ts';
 import { REQUEST_SCOPE_SYMBOL } from './request-local.ts';
 import type { RequestLocal, RequestScopeView } from './request-local.ts';
 import { isPrerender } from './routing/prerender-context.ts';
@@ -85,11 +86,13 @@ export function getRequestScope(): RuntimeRequestScope | undefined {
 function createScope(
   sharesD1Session: boolean,
   host: WaitUntilHost | undefined,
+  errorHandler?: ErrorHandler,
 ): RuntimeRequestScope {
   const scope: RuntimeRequestScope = {
     resources: new Map(),
     sharesD1Session,
     host,
+    errorHandler,
     background: new Set(),
     waitUntil: (promise) => trackBackgroundWork(scope, promise),
   };
@@ -104,8 +107,13 @@ async function settleBackground(scope: RuntimeRequestScope): Promise<void> {
 }
 
 /** @internal Run `fn` as a new request, even inside another. */
-export function openRequest<T>(fn: () => T, sharesD1Session: boolean, host?: WaitUntilHost): T {
-  const scope = createScope(sharesD1Session, host);
+export function openRequest<T>(
+  fn: () => T,
+  sharesD1Session: boolean,
+  host?: WaitUntilHost,
+  errorHandler?: ErrorHandler,
+): T {
+  const scope = createScope(sharesD1Session, host, errorHandler);
   const result = requestScopeStorage.run(scope, fn);
   // The build moves on once a prerendered page returns, so the page's background work
   // finishes first. This covers Void's own pages, whose requests open here; work started while

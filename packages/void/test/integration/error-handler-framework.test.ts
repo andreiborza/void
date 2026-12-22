@@ -10,22 +10,30 @@ const REPO = join(import.meta.dirname, '../../../..');
 
 const FILES = {
   'error.handler.ts': `import { defineErrorHandler } from 'void';
+import { run } from './src/run.ts';
 export default defineErrorHandler(async (error, context) => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   await fetch('https://errors.example.com/', {
     method: 'POST',
-    body: JSON.stringify({ ...context, message: String(error) }),
+    body: JSON.stringify({ ...context, message: String(error), run: run.get() }),
   });
 });
 `,
-  'crons/failing.ts': `export const cron = '5 * * * *';
-export default async () => { throw new Error('cron failed'); };
+  'src/run.ts': `import { requestLocal } from 'void';
+export const run = requestLocal(() => 'unset');
 `,
-  'queues/emails.ts': `export default async () => { throw new Error('queue failed'); };
+  'crons/failing.ts': `import { run } from '../src/run.ts';
+export const cron = '5 * * * *';
+export default async () => { run.set('job'); throw new Error('cron failed'); };
+`,
+  'queues/emails.ts': `import { run } from '../src/run.ts';
+export default async () => { run.set('batch'); throw new Error('queue failed'); };
 `,
   'src/pages/background.ts': `import { waitUntil } from 'void';
+import { run } from '../run.ts';
 export const prerender = false;
 export const GET = () => {
+  run.set('page');
   waitUntil(Promise.reject(new Error('background failed')));
   return new Response('ok');
 };
@@ -83,7 +91,7 @@ it('gives the errors of a deployed Astro app to error.handler.ts', async () => {
     await expect.poll(() => reports).not.toEqual([]);
     return [...reports];
   };
-  const background = [{ source: 'waitUntil', message: 'Error: background failed' }];
+  const background = [{ source: 'waitUntil', message: 'Error: background failed', run: 'page' }];
 
   // An app without crons/ or queues/ has only its requests.
   const app = await start();
@@ -101,10 +109,16 @@ it('gives the errors of a deployed Astro app to error.handler.ts', async () => {
     background,
   );
   expect(await reported(() => worker.scheduled({ cron: '5 * * * *' }))).toEqual([
-    { source: 'cron', cron: '5 * * * *', job: 'crons/failing.ts', message: 'Error: cron failed' },
+    {
+      source: 'cron',
+      cron: '5 * * * *',
+      job: 'crons/failing.ts',
+      message: 'Error: cron failed',
+      run: 'job',
+    },
   ]);
   const message = { id: 'one', timestamp: new Date(), body: {}, attempts: 1 };
   expect(await reported(() => worker.queue('app-staging-emails', [message]))).toEqual([
-    { source: 'queue', queue: 'emails', message: 'Error: queue failed' },
+    { source: 'queue', queue: 'emails', message: 'Error: queue failed', run: 'batch' },
   ]);
 }, 90_000);
