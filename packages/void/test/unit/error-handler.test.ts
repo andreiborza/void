@@ -36,16 +36,21 @@ describe('error handler', () => {
     setErrorHandler(handler);
     const visitor = new AbortController();
     const request = new Request('https://app.example/', { signal: visitor.signal });
-    // `@hono/node-server` aborts with a string, and Hono wraps one that a route throws.
-    const reason = 'Client connection prematurely closed.';
+    // `@hono/node-server` aborts with a string, which Hono wraps when a route throws it. For a
+    // cancelled upload, it is the text of the error that reading the body throws.
+    const reason = 'Error: aborted';
     visitor.abort(reason);
-    const failure = new Error('database is down');
+    const failure = new Error('read ECONNRESET');
 
     await withRuntimeEnv({}, async () => {
       for (const error of [
         reason,
         new Error(reason, { cause: reason }),
+        new Error('aborted'),
         new DOMException('Stopped', 'AbortError'),
+        // The abort errors of Anthropic's and OpenAI's SDKs.
+        Object.assign(new Error('Stopped'), { name: 'APIUserAbortError' }),
+        new Error('Request was aborted.'),
         failure,
       ]) {
         reportError(error, { source: 'request', request, errorId: 'id' });

@@ -8,13 +8,23 @@ export function isAbortError(error: unknown): boolean {
 }
 
 /**
- * Whether `error` only says that `signal` was aborted. A server can abort with any value, such as a
- * string, and Hono wraps a thrown value that isn't an `Error`, so the cause counts too.
+ * Whether `error` only says that `signal` was aborted. Hono wraps a thrown value that isn't an
+ * `Error`, so the cause counts too.
  */
 export function isAbortOf(signal: AbortSignal, error: unknown): boolean {
   if (!signal.aborted) {
     return false;
   }
-  const isAbort = (value: unknown) => value === signal.reason || isAbortError(value);
+  const reason: unknown = signal.reason;
+  const isAbort = (value: unknown) =>
+    value === reason ||
+    (value instanceof Error &&
+      // `@hono/node-server` aborts with the text of the error that a cancelled upload throws.
+      (String(value) === reason ||
+        value.message === reason ||
+        // Libraries have their own class for it. Anthropic's is an `APIUserAbortError`. OpenAI's,
+        // and Anthropic's before it set a name, can only be told by the message.
+        String(value.name).includes('Abort') ||
+        value.message === 'Request was aborted.'));
   return isAbort(error) || (error instanceof Error && isAbort(error.cause));
 }
