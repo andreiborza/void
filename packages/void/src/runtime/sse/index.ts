@@ -1,3 +1,5 @@
+import { isAbortOf } from '../../shared/abort-error.ts';
+import { currentRequestSignal } from '../request-local.ts';
 import { trackResponseBody } from '../stream-error.ts';
 
 export type SseMessage = {
@@ -146,7 +148,6 @@ export function eventStream(
   }
 
   function abort(): void {
-    tracked.cancel();
     void fail(options.signal?.reason ?? new SseStreamClosedError());
   }
 
@@ -157,7 +158,6 @@ export function eventStream(
     try {
       await writer.write(encoder.encode(text));
     } catch {
-      tracked.cancel();
       await close();
       throw new SseStreamClosedError();
     }
@@ -176,7 +176,6 @@ export function eventStream(
   };
 
   writer.closed.catch(() => {
-    tracked.cancel();
     void close();
   });
 
@@ -198,12 +197,13 @@ export function eventStream(
         await start(stream);
         await close();
       } catch (error) {
-        // These tell the callback that the stream is closed, also after its own `close()`: a send
-        // fails, and so does work that uses `stream.signal`.
-        const endedByClose =
-          error instanceof SseStreamClosedError ||
-          (closedOnce && error instanceof Error && error.name === 'AbortError');
-        if (!endedByClose) {
+        // A closed stream ends the callback's sends and the work that uses its signal. Any other
+        // error is the app's, also after the visitor left.
+        const signals = [signalController.signal, options.signal, currentRequestSignal()];
+        if (
+          !(error instanceof SseStreamClosedError) &&
+          !signals.some((signal) => signal && isAbortOf(signal, error))
+        ) {
           tracked.fail(error);
         }
         await fail(error);

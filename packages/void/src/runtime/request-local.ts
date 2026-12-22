@@ -31,6 +31,8 @@ export type RequestScopeView = {
   resources: RequestResources;
   /** Tracks `promise` for this request and hands it to the entry point's `waitUntil`. */
   waitUntil(promise: Promise<unknown>): void;
+  /** The request a Node server passed in, for `currentRequestSignal()`. */
+  request?: Request | undefined;
   /** The `error.handler.ts` of the bundle that opened this request, if it isn't the app's own. */
   errorHandler?: ErrorHandler | undefined;
   /** Set for `error.handler.ts` and the work it starts. */
@@ -62,6 +64,14 @@ function currentScope(): RequestScopeView | undefined {
 /** @internal Whether `error.handler.ts`, or work it started, is running. */
 export function inErrorHandler(): boolean {
   return currentScope()?.inErrorHandler === true;
+}
+
+/**
+ * @internal Aborted when the visitor of the current request leaves. Only set on Node targets, whose
+ * server aborts with a string. Elsewhere an abort is an `AbortError`, which needs no signal to tell.
+ */
+export function currentRequestSignal(): AbortSignal | undefined {
+  return currentScope()?.request?.signal;
 }
 
 /** @internal The handler that the current request's entry point brought. */

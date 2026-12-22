@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { setErrorHandler } from '../../src/runtime/error-handler.ts';
 import { UsageLimit } from '../../src/runtime/limits/index.ts';
+import { serveNodeRequest } from '../../src/runtime/routing/index.ts';
 import { connectEventStream } from '../../src/runtime/sse/client.ts';
 import {
   eventStream,
@@ -139,18 +140,6 @@ describe('eventStream', () => {
 
     const limit = new UsageLimit({ resource: 'ai', reason: 'rate_limit', message: 'Slow down' });
     await expect(failWith(limit)).rejects.toThrow();
-    let settled: Promise<void> | undefined;
-    const left = eventStream(
-      (stream) => {
-        settled = stream.closed.then(() => {
-          throw new Error('query cancelled');
-        });
-        return settled;
-      },
-      { keepAlive: false },
-    );
-    await left.body?.cancel();
-    await expect(settled).rejects.toThrow('query cancelled');
     await eventStream(
       async (stream) => {
         await stream.close();
@@ -162,6 +151,48 @@ describe('eventStream', () => {
 
     const failure = new Error('query failed');
     await expect(failWith(failure)).rejects.toThrow();
+    expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
+  });
+
+  it('reports what fails after the visitor left, but not their abort', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => {
+      setErrorHandler(null);
+      vi.restoreAllMocks();
+    });
+    /** Leaves the stream of a Node server, which aborts the request with a string. */
+    const leaveDuring = async (work: (request: Request) => Promise<void>) => {
+      const visitor = new AbortController();
+      let settled: Promise<void> | undefined;
+      const app = {
+        fetch: (request: Request) =>
+          eventStream(() => (settled = work(request)), { keepAlive: false }),
+      };
+      const request = new Request('https://app.example/', { signal: visitor.signal });
+      const response = await serveNodeRequest(app, request, {}, undefined);
+      await response.body?.cancel();
+      visitor.abort('Client connection prematurely closed.');
+      await settled?.catch(() => {});
+    };
+    const aborted = async ({ signal }: Request) => {
+      await new Promise((resolve) => {
+        signal.addEventListener('abort', resolve);
+      });
+    };
+
+    await leaveDuring(async (request) => {
+      await aborted(request);
+      request.signal.throwIfAborted();
+    });
+    expect(handler).not.toHaveBeenCalled();
+
+    const failure = new Error('saving the cursor failed');
+    await leaveDuring(async (request) => {
+      await aborted(request);
+      throw failure;
+    });
     expect(handler).toHaveBeenCalledExactlyOnceWith(failure, { source: 'stream' });
   });
 
