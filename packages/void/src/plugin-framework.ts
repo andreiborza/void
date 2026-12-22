@@ -28,6 +28,8 @@ import { envSchemaPlugin } from './plugin-env-schema.ts';
 import {
   analogDevTriggerInjectPlugin,
   astroDevTriggerInjectPlugin,
+  errorHandlerImports,
+  frameworkErrorHandlerPath,
   frameworkTriggersDispatchPath,
   frameworkTriggersPlugin,
   hasOwnAstroMiddleware,
@@ -38,6 +40,7 @@ import {
   createBareVoidRedirectPlugin,
   createCloudflareBuiltinsExternalPlugin,
 } from './plugin-worker-environment.ts';
+import { readProjectPaths } from './project-paths.ts';
 import { isClientEnvKey } from './shared/env.ts';
 import { injectSvelteKitBuildHooks, injectSvelteKitHooks } from './sveltekit-hooks-transform.ts';
 
@@ -431,6 +434,9 @@ export function createFrameworkPlugins(input: {
                       `import { handleDevTrigger } from ${JSON.stringify(frameworkTriggersDispatchPath(root))};`,
                     ]
                   : []),
+                ...(this.environment.config.command === 'serve'
+                  ? [`import ${JSON.stringify(frameworkErrorHandlerPath(root))};`]
+                  : errorHandlerImports(root, envModuleFile)),
               ];
               const callOriginal = wrapsHandle
                 ? 'original(request, env, ctx)'
@@ -508,7 +514,12 @@ ${wrapped}
               ],
             },
             handler(code, id) {
-              return injectSvelteKitBuildHooks(code, id, envModuleFile);
+              return injectSvelteKitBuildHooks(
+                code,
+                id,
+                envModuleFile,
+                readProjectPaths(root).errorHandler,
+              );
             },
           },
         }
