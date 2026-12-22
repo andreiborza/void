@@ -29,9 +29,14 @@ export type RequestScopeView = {
   resources: RequestResources;
   /** Tracks `promise` for this request and hands it to the entry point's `waitUntil`. */
   waitUntil(promise: Promise<unknown>): void;
+  /** Set for `error.handler.ts` and the work it starts. */
+  inErrorHandler?: true;
 };
 
-type ScopeStore = { getStore(): RequestScopeView | undefined };
+type ScopeStore = {
+  getStore(): RequestScopeView | undefined;
+  run<T>(scope: RequestScopeView, fn: () => T): T;
+};
 
 /** @internal The error for a request local or background work with no request running. */
 export function outsideRequestError(caller: string): Error {
@@ -42,8 +47,27 @@ export function outsideRequestError(caller: string): Error {
   );
 }
 
+function scopeStore(): ScopeStore | undefined {
+  return (globalThis as { [REQUEST_SCOPE_SYMBOL]?: ScopeStore })[REQUEST_SCOPE_SYMBOL];
+}
+
 function currentScope(): RequestScopeView | undefined {
-  return (globalThis as { [REQUEST_SCOPE_SYMBOL]?: ScopeStore })[REQUEST_SCOPE_SYMBOL]?.getStore();
+  return scopeStore()?.getStore();
+}
+
+/** @internal Whether `error.handler.ts`, or work it started, is running. */
+export function inErrorHandler(): boolean {
+  return currentScope()?.inErrorHandler === true;
+}
+
+/** @internal Run `error.handler.ts` in the current request, marked for `inErrorHandler()`. */
+export function runErrorHandler<T>(fn: () => T): T {
+  const store = scopeStore();
+  const scope = store?.getStore();
+  // Inherits from the request's scope, so both share request locals and background work.
+  return store && scope
+    ? store.run(Object.create(scope, { inErrorHandler: { value: true } }) as RequestScopeView, fn)
+    : fn();
 }
 
 /** @internal This request's resources, or `undefined` outside a request. */

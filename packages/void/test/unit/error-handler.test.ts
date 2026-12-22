@@ -47,6 +47,30 @@ describe('error handler', () => {
     expect(log).toHaveBeenCalledWith('[void] error.handler.ts failed:', expect.any(Error));
   });
 
+  it('is not called again when work it started with waitUntil() fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const offline = new Error('monitoring is down');
+    let calls = 0;
+    setErrorHandler(async () => {
+      // Bounded, so a regression fails instead of hanging.
+      if (++calls < 5) {
+        await Promise.resolve();
+        waitUntil(Promise.reject(offline));
+      }
+    });
+    const kept: Array<Promise<unknown>> = [];
+
+    await withRuntimeEnv({}, async () => waitUntil(Promise.reject(new Error('publish failed'))), {
+      waitUntil: (promise: Promise<unknown>) => void kept.push(promise),
+    });
+    for (let index = 0; index < kept.length; index++) {
+      await kept[index];
+    }
+
+    expect(calls).toBe(1);
+    expect(log).toHaveBeenCalledWith('[void] waitUntil() work failed:', offline);
+  });
+
   it('is not called for background work whose failure reaches the caller', async () => {
     const handler = vi.fn();
     setErrorHandler(handler);

@@ -1,8 +1,8 @@
-import { waitUntil } from './request-local.ts';
+import { inErrorHandler, runErrorHandler, waitUntil } from './request-local.ts';
 
 /** Where a failure that Void handled came from. */
 export type ErrorContext =
-  /** A route, page or middleware threw, and Void answered with an error. */
+  /** A route, page or middleware threw. */
   | {
       source: 'request';
       request: Request;
@@ -13,8 +13,22 @@ export type ErrorContext =
   | { source: 'stream'; request: Request; errorId: string }
   /** A `void/live` connection or control request failed. */
   | { source: 'live'; request: Request }
+  /** An image from `void/image` failed to render. */
+  | { source: 'image' }
   /** A queue consumer threw, and the batch is retried. */
-  | { source: 'queue'; queue: string }
+  | {
+      source: 'queue';
+      /** The name from `queues/`, on every target. */
+      queue: string;
+    }
+  /** A scheduled job threw. */
+  | {
+      source: 'cron';
+      /** The cron expression that ran. */
+      cron: string;
+      /** The job's file, such as `crons/cleanup.ts`. */
+      job: string;
+    }
   /** A promise passed to `waitUntil()` rejected. */
   | { source: 'waitUntil' };
 
@@ -45,20 +59,21 @@ export function setErrorHandler(handler: ErrorHandler | null): void {
   (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY] = handler;
 }
 
-/** @internal Call where Void logs an error of the app instead of rethrowing it. */
+/** @internal Call once for each error of the app that Void catches. */
 export function reportError(error: unknown, context: ErrorContext): void {
   const handler = (globalThis as ErrorHandlerStore)[ERROR_HANDLER_KEY];
-  if (!handler) {
+  // A failure of the handler's own work is only logged. While a monitoring service is down, each
+  // report would otherwise fail and cause the next one.
+  if (!handler || inErrorHandler()) {
     return;
   }
-  const work = (async () => {
+  const work = runErrorHandler(async () => {
     try {
       await handler(error, context);
     } catch (failure) {
-      // Never back to the handler: one that always fails would loop.
       console.error('[void] error.handler.ts failed:', failure);
     }
-  })();
+  });
   try {
     waitUntil(work);
   } catch {
