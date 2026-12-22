@@ -927,7 +927,10 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
         `      } else {`,
         `        throw new Error(${JSON.stringify(`Cron handler at ${label} requires a callable default export`)});`,
         '      }',
-        '    })());',
+        '    })().catch((error) => {',
+        `      reportError(error, { source: "cron", cron: controller.cron, job: ${JSON.stringify(label)} });`,
+        '      throw error;',
+        '    }));',
         '  }',
       );
     }
@@ -971,6 +974,7 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
       '    batch.retryAll();',
       '    throw new Error(`No unambiguous queue handler matches "${String(queueSuffix)}"`);',
       '  }',
+      '  try {',
       '  switch (__queueIndex) {',
     );
     for (let i = 0; i < features.queues.length; i++) {
@@ -988,6 +992,10 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
       );
     }
     lines.push(
+      '  }',
+      '  } catch (error) {',
+      `    reportError(error, { source: "queue", queue: ${JSON.stringify(queueNames)}[__queueIndex] });`,
+      '    throw error;',
       '  }',
       '}',
       'export function handleQueue(batch, env, ctx) {',
@@ -1018,7 +1026,6 @@ export async function handleQueueRelay(payload, env, ctx) {
     await handleQueue(batch, env, ctx);
   } catch (error) {
     console.error(\`[void] Queue handler failed for queue "\${payload.queue}":\`, error);
-    reportError(error, { source: "queue", queue: payload.queue });
     ok = false;
   }
   return { ok, ...(decisions.size ? { decisions: Object.fromEntries(decisions) } : {}) };

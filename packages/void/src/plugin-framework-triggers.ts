@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import type { IncomingMessage } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { isVoidCredentialHeader } from '@void/edge/void-header-strip';
-import { dirname, join, resolve, toSlash } from 'pathslash';
+import { dirname, join, relative, resolve, toSlash } from 'pathslash';
 import { normalizePath } from 'vite';
 import type { Environment, Plugin } from 'vite';
 import { Buffer } from './cli/node-buffer.ts';
@@ -155,7 +155,7 @@ export function frameworkTriggersPlugin(root: string, options: FrameworkTriggers
 }
 
 function generateModule(
-  { cronsDir, queuesDir, errorHandler }: ProjectPaths,
+  { root, cronsDir, queuesDir, errorHandler }: ProjectPaths,
   jobs: Array<JobDefinition>,
   queues: Array<QueueDefinition>,
   devTriggerToken: string,
@@ -174,7 +174,10 @@ function generateModule(
     .join('\n');
 
   const jobTable = jobs
-    .map((job, jobIndex) => `  { crons: ${JSON.stringify(job.crons)}, handler: __job${jobIndex} }`)
+    .map(
+      (job, jobIndex) =>
+        `  { crons: ${JSON.stringify(job.crons)}, handler: __job${jobIndex}, file: ${JSON.stringify(relative(root, join(cronsDir, job.filePath)))} }`,
+    )
     .join(',\n');
   const queueTable = queues
     .map(
@@ -242,7 +245,12 @@ async function __dispatchScheduled(request, env, ctx) {
   const controller = { cron, scheduledTime, noRetry() {} };
   const executionContext = ctx ?? { waitUntil() {}, passThroughOnException() {} };
   const results = await Promise.allSettled(jobs.map(async (job) => {
-    await job.handler(controller, env, executionContext);
+    try {
+      await job.handler(controller, env, executionContext);
+    } catch (error) {
+      __reportError(error, { source: "cron", cron, job: job.file });
+      throw error;
+    }
   }));
   const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason);
   if (errors.length) throw new AggregateError(errors, "Scheduled jobs failed");
@@ -277,7 +285,7 @@ async function __dispatchQueue(request, env) {
   } catch (err) {
     ok = false;
     console.error("[void] queue handler threw:", err);
-    __reportError(err, { source: "queue", queue: payload.queue });
+    __reportError(err, { source: "queue", queue: q.name });
   }
   return __json({
     ok,

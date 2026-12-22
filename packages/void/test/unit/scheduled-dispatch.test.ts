@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { afterEach, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { generateWrapper } from '../../src/cli/wrapper.ts';
 import { compileRouteTable } from '../../src/router/compile.ts';
 
@@ -30,7 +30,11 @@ type LoadJob = (
   path: string,
 ) => Promise<{ default: (controller: unknown, env: JobEnv) => Promise<void> }>;
 
-function compileNativeScheduled(jobsDir: string, load: LoadJob): Scheduled {
+function compileNativeScheduled(
+  jobsDir: string,
+  load: LoadJob,
+  reportError: (error: unknown, context: unknown) => void = () => {},
+): Scheduled {
   const code = compileRouteTable(
     {
       routes: [],
@@ -59,9 +63,10 @@ function compileNativeScheduled(jobsDir: string, load: LoadJob): Scheduled {
   // oxlint-disable-next-line typescript/no-unsafe-call -- Execute the generated fixture with its test bindings.
   return new Function(
     'load',
+    '__reportError',
     source.replace('export async function', 'async function').replaceAll('import(', 'load(') +
       '\nreturn scheduled;',
-  )(load) as Scheduled;
+  )(load, reportError) as Scheduled;
 }
 
 it('authenticates framework cron HTTP requests while leaving native events usable', async () => {
@@ -130,21 +135,30 @@ it.each(['native', 'framework'])(
   '%s executes every matching job once and waits for siblings after failure',
   async (kind) => {
     let scheduled: Scheduled;
+    const reported = vi.fn();
+    vi.stubGlobal('__reported', reported);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     if (kind === 'native') {
-      scheduled = compileNativeScheduled('/project/crons', async (path) => ({
-        default: async (_controller: unknown, env: JobEnv) => {
-          const name = path.split('/').pop()!.replace('.mjs', '');
-          if (name === 'second') {
-            await new Promise((resolve) => {
-              setTimeout(resolve, 2);
-            });
-          }
-          env.calls.push(name);
-          if (name === 'first' && env.fail) {
-            throw new Error('first failed');
-          }
-        },
-      }));
+      scheduled = compileNativeScheduled(
+        '/project/crons',
+        async (path) => ({
+          default: async (_controller: unknown, env: JobEnv) => {
+            const name = path.split('/').pop()!.replace('.mjs', '');
+            if (name === 'second') {
+              await new Promise((resolve) => {
+                setTimeout(resolve, 2);
+              });
+            }
+            env.calls.push(name);
+            if (name === 'first' && env.fail) {
+              throw new Error('first failed');
+            }
+          },
+        }),
+        reported,
+      );
     } else {
       const root = await mkdtemp(join(tmpdir(), 'void-cron-fanout-'));
       roots.push(root);
@@ -165,6 +179,10 @@ it.each(['native', 'framework'])(
           );
         }),
       );
+      await writeFile(
+        join(root, 'error.handler.mjs'),
+        'export default (error, context) => globalThis.__reported(error, context);',
+      );
       await generateWrapper(root, 'index.mjs', root, { queues: [], crons: jobs });
       scheduled = (await import(pathToFileURL(join(root, 'index.mjs')).href)).default.scheduled;
     }
@@ -175,6 +193,10 @@ it.each(['native', 'framework'])(
     env.fail = true;
     await expect(scheduled({ cron: '* * * * *' }, env, {})).rejects.toThrow();
     expect(env.calls.sort()).toEqual(['first', 'second']);
+    expect(reported).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: 'first failed' }),
+      { source: 'cron', cron: '* * * * *', job: 'crons/first.mjs' },
+    );
     env.calls = [];
     await scheduled({ cron: '0 2 * * *' }, env, {});
     expect(env.calls).toEqual([]);
