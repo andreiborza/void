@@ -143,6 +143,7 @@ export async function renderReactPage({
   // instead when they happen before the shell, so the caller serves its error page.
   let shellError: { error: unknown } | undefined;
   let shellSent = false;
+  let visitorLeft = false;
   const deferredAbort = pageObj.deferredKeys ? new AbortController() : undefined;
   // A lazy component in a boundary that fails never renders, so the head stops waiting for it.
   let failRender: (() => void) | undefined;
@@ -162,7 +163,8 @@ export async function renderReactPage({
         return DEFERRED_SHELL_DIGEST;
       }
       if (shellSent) {
-        logPageError(request, 500, error, 'streamed render failed');
+        // Cancelling the response makes React fail each pending boundary. The app did not.
+        logPageError(request, 500, error, 'streamed render failed', visitorLeft ? null : 'stream');
         return;
       }
       shellError ??= { error };
@@ -187,7 +189,9 @@ export async function renderReactPage({
     renderedCss,
     head: preambleScript,
   });
-  return concatStreams([textStream(shell.start), appStream, textStream(shell.end)]);
+  return concatStreams([textStream(shell.start), appStream, textStream(shell.end)], () => {
+    visitorLeft = true;
+  });
 }
 
 // In dev, React shows this as the boundary's reason for switching to client rendering.

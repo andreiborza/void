@@ -279,6 +279,9 @@ export function inferProjectBindings(
   if (!scanDirs && paths.workerExports) {
     addFile(paths.workerExports);
   }
+  if (!scanDirs && paths.errorHandler) {
+    addFile(paths.errorHandler);
+  }
   const ssrEntry = getSsrServerEntryPath(root, paths);
   if (ssrEntry) {
     addFile(ssrEntry);

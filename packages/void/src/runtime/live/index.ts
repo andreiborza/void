@@ -3,6 +3,7 @@ import { readAppCallScope } from '../app-call/state.ts';
 import { getUser } from '../auth/index.ts';
 import type { AuthUser } from '../auth/index.ts';
 import { getRawRuntimeEnv } from '../env/raw.ts';
+import { reportError } from '../error-handler.ts';
 import type { CloudContext, CloudEnv } from '../handler/index.ts';
 import {
   LIVE_TOPIC_MAX_PARTS,
@@ -404,7 +405,7 @@ export function defineLiveStream(options: LiveStreamOptions): LiveStream {
           } satisfies ConnectRequest),
         });
       } catch (error) {
-        return errorToResponse(error);
+        return errorToResponse(error, ctx.req.raw);
       }
     },
 
@@ -460,7 +461,7 @@ export function defineLiveStream(options: LiveStreamOptions): LiveStream {
           },
         );
       } catch (error) {
-        return errorToResponse(error);
+        return errorToResponse(error, ctx.req.raw);
       }
     },
 
@@ -697,7 +698,7 @@ export async function forwardLiveStream(
         ),
     );
   } catch (error) {
-    return errorToResponse(error);
+    return errorToResponse(error, request);
   }
 }
 
@@ -962,7 +963,7 @@ class LiveResponseError extends Error {
   }
 }
 
-function errorToResponse(error: unknown): Response {
+function errorToResponse(error: unknown, request: Request): Response {
   if (error instanceof LiveResponseError) {
     return Response.json(
       {
@@ -975,6 +976,7 @@ function errorToResponse(error: unknown): Response {
   // Hooks, bindings and the Durable Object can fail with internal details; log them
   // on the server and send clients a fixed message. Dev keeps the real message.
   console.error(error);
+  reportError(error, { source: 'live', request });
   const message = liveDev
     ? error instanceof Error
       ? error.message

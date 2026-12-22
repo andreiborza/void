@@ -19,6 +19,7 @@ const items = [
   { name: ".void/", description: "Auto-generated (gitignored)", link: "#void" },
   { name: "vite.config.ts", description: "Vite config with voidPlugin()", link: "#config-files" },
   { name: "worker.exports.ts", description: "Named Worker exports", link: "../integrations/cloudflare#named-worker-exports" },
+  { name: "error.handler.ts", description: "Reports server errors", link: "#error-handler-ts" },
   { name: "void.config.ts", description: "Void project config (optional)", link: "#config-files" },
   { name: ".env", description: "Local environment values", link: "#config-files" },
   { name: "env.ts", description: "Environment schema", link: "#config-files" },
@@ -131,6 +132,10 @@ Generate schema with `void gen model` or write it by hand. Generate migrations w
 ## `workflows/`
 
 Keep `workflows/` at the project root, even if the rest of your app lives in `src/`. Default-export `defineWorkflow()` from each Workflow file, or use `defineWorkflowEntrypoint()` for a native Cloudflare class. See the [Workflows guide](/guide/workflows).
+
+## `error.handler.ts` {#error-handler-ts}
+
+Default-export a [`defineErrorHandler()`](./api/handlers.md#defineerrorhandler-handler) function to send the server errors that Void handles to a monitoring service. With a [`sourceDir`](/reference/config), put the file there.
 
 ## `src/`
 

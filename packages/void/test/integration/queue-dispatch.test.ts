@@ -63,6 +63,10 @@ describe('generated queue dispatch', () => {
     const runtimeEnvPath = join(temporary, 'runtime-env.ts');
     await mkdir(join(queuesDir, 'nested'), { recursive: true });
 
+    await writeFile(
+      join(temporary, 'error.handler.ts'),
+      'export default (error, context) => globalThis.__reported?.(error, context);\n',
+    );
     await writeFile(join(queuesDir, 'emails.ts'), queueHandlerSource('emails'));
     await writeFile(join(queuesDir, 'order-emails.ts'), queueHandlerSource('order-emails'));
     await writeFile(join(queuesDir, 'nested/daily.ts'), queueHandlerSource('nested/daily'));
@@ -104,6 +108,7 @@ describe('generated queue dispatch', () => {
         projectRoot: temporary,
         homeDir: temporary,
         reactRefresh: false,
+        errorHandler: join(temporary, 'error.handler.ts'),
         auth: null,
       }),
     );
@@ -227,6 +232,21 @@ export { __processQueue } from "virtual:void-routes";\n`,
     expect(errorLog.mock.calls[0][1]).toBe(failure);
   });
 
+  it('names the queue in error.handler.ts as queues/ does, not as Cloudflare does', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reported = vi.fn();
+    vi.stubGlobal('__reported', reported);
+    const failure = new Error('handler failed');
+    const env = { calls: [], fail: 'order-emails', failure };
+    await generated.__processQueue(payload('project-order-emails'), env);
+    vi.unstubAllGlobals();
+
+    expect(reported).toHaveBeenCalledExactlyOnceWith(failure, {
+      source: 'queue',
+      queue: 'order-emails',
+    });
+  });
+
   it('fails a queue file without a default export instead of acking the batch', async () => {
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await generated.__processQueue(payload('nodefault'), { calls: [] });
@@ -253,7 +273,7 @@ export { __processQueue } from "virtual:void-routes";\n`,
     } as unknown as MessageBatch;
     await expect(
       generated.default.queue(batch, { calls: [] }, {} as ExecutionContext),
-    ).rejects.toThrow('queue: Handler failed');
+    ).rejects.toThrow('queue handler at queues/nodefault.ts has no default export');
     expect(ack).not.toHaveBeenCalled();
     expect(retry).not.toHaveBeenCalled();
     expect(batch.ackAll).not.toHaveBeenCalled();
@@ -358,7 +378,7 @@ export { __processQueue } from "virtual:void-routes";\n`,
         { calls: [], fail: 'order-emails', failure },
         {} as ExecutionContext,
       ),
-    ).rejects.toThrow('queue: Handler failed');
+    ).rejects.toBe(failure);
     expect(errorLog.mock.calls).toHaveLength(2);
     expect(errorLog.mock.calls[0]).toEqual([
       '[void] No unambiguous queue handler matches "project-unknown"',

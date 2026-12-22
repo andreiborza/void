@@ -155,5 +155,5 @@ export const GET = defineHandler(async (c) => {
   expect(response.status, server.output()).toBe(500);
   await expect
     .poll(server.output)
-    .toContain('live: stream id "feed" is defined twice in this Worker.');
+    .toContain(String.raw`live: stream id \"feed\" is defined twice in this Worker.`);
 }, 120_000);

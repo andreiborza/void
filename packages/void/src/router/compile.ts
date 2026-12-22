@@ -135,6 +135,8 @@ export type CompileOptions = {
   appCallers?: AppCallGate['callers'];
   /** The other apps' dev servers that `callApp()` reaches. Only emitted when `dev` is true. */
   devAppCalls?: DevAppCallTargets;
+  /** Absolute path to `error.handler.ts`. */
+  errorHandler?: string;
   /** Whether the app has `apps` or `callers`, so its Node entry takes app calls into account. */
   appCalls?: boolean;
   /** Auth configuration (null = disabled) */
@@ -293,7 +295,7 @@ export function compileRouteTable(
 
   lines.push(
     `import { AsyncLocalStorage } from "node:async_hooks";`,
-    `import { Hono, createRoutingRuntime as __createRoutingRuntime, createHttpRouteHandler as __createHttpRouteHandler, createErrorRenderer as __createErrorRenderer, createPageGetHandler as __createPageGetHandler, createStaticNotFound as __createStaticNotFound, createPageMutationHandler as __createPageMutationHandler, createPageRouteMarker as __createPageRouteMarker, markRouteHandler as __markRouteHandler, createPagesFallback as __createPagesFallback, createModuleLoader as __createModuleLoader, createClientAssetTags as __createClientAssetTags, createManifestLoader as __createManifestLoader, createSsrFallback as __createSsrFallback, createAssetNotFound as __createAssetNotFound, buildPrerenderPath as __buildPrerenderPath, hasRuntimeCredential as __hasRuntimeCredential, scopeMiddleware as __scopeMiddleware } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
+    `import { Hono, createRoutingRuntime as __createRoutingRuntime, createHttpRouteHandler as __createHttpRouteHandler, createErrorRenderer as __createErrorRenderer, createPageGetHandler as __createPageGetHandler, createStaticNotFound as __createStaticNotFound, createPageMutationHandler as __createPageMutationHandler, createPageRouteMarker as __createPageRouteMarker, markRouteHandler as __markRouteHandler, createPagesFallback as __createPagesFallback, createModuleLoader as __createModuleLoader, createClientAssetTags as __createClientAssetTags, createManifestLoader as __createManifestLoader, createSsrFallback as __createSsrFallback, createAssetNotFound as __createAssetNotFound, buildPrerenderPath as __buildPrerenderPath, hasRuntimeCredential as __hasRuntimeCredential, scopeMiddleware as __scopeMiddleware, reportError as __reportError, setErrorHandler as __setErrorHandler } from ${JSON.stringify(ROUTING_RUNTIME_PATH)};`,
   );
   if (pages) {
     lines.push(
@@ -394,7 +396,14 @@ export function compileRouteTable(
     lines.push('');
   }
 
-  lines.push(`const app = new Hono();`);
+  if (options.errorHandler) {
+    lines.push(`import __errorHandler from ${JSON.stringify(options.errorHandler)};`);
+  }
+  lines.push(
+    `__setErrorHandler(${options.errorHandler ? '__errorHandler' : 'null'});`,
+    '',
+    `const app = new Hono();`,
+  );
   // Route files may use dotted names (`feed.xml.ts`), so `c.rewrite()` must still reach them.
   const routePatterns: Array<string> = [];
   for (const r of scan.routes) {
@@ -753,6 +762,7 @@ export function compileRouteTable(
       '      await mod.default(controller, env, ctx);',
       '    } catch (error) {',
       '      console.error(`[void] Scheduled job ${job} failed for cron "${controller.cron}":`, error);',
+      '      __reportError(error, { source: "cron", cron: controller.cron, job });',
       '      return { job, error };',
       '    }',
       '  };',
@@ -830,9 +840,9 @@ export function compileRouteTable(
       `const __queueLabels = ${JSON.stringify(queueLabels)};`,
       // Queue dispatch as a standalone function — called directly by native queue handler
       // and via the authenticated HTTP route. No global mutable state needed.
-      // It logs why a batch failed: the native handler throws only "queue: Handler failed.",
-      // the HTTP route returns no handler error, and the Void Cloud relay ignores `error`.
-      'export async function __processQueue(payload, env) {',
+      // It logs why a batch failed: the HTTP route returns no handler error, and the Void Cloud
+      // relay ignores `error`. The native handler gets it through `onFailure` and rethrows it.
+      'export async function __processQueue(payload, env, onFailure) {',
       '  const queueSuffix = payload.queue;',
       '  const __queueIndex = __resolveQueueIndex(queueSuffix);',
       '  if (__queueIndex === -1) {',
@@ -877,6 +887,8 @@ export function compileRouteTable(
       '    }',
       '  } catch (error) {',
       '    console.error(`[void] Queue handler ${__queueLabels[__queueIndex]} failed for queue "${String(queueSuffix)}":`, error);',
+      `    __reportError(error, { source: "queue", queue: ${JSON.stringify(queueNames)}[__queueIndex] });`,
+      '    onFailure?.(error);',
       '    __ok = false;',
       '  }',
       '  return { ok: __ok, ...(__decisions.size > 0 ? { decisions: Object.fromEntries(__decisions) } : {}) };',
@@ -1803,7 +1815,8 @@ ${envValidateCall}${remoteEnvSwap}${isrDeploymentStamp}  const userEnv = __filte
     body: m.body, attempts: m.attempts,
   }));
   const payload = { queue: batch.queue, messages };
-  const __qr = await __withRawEnv(env, () => withRuntimeEnv(env, () => __processQueue(payload, userEnv), ctx));
+  let __failure;
+  const __qr = await __withRawEnv(env, () => withRuntimeEnv(env, () => __processQueue(payload, userEnv, (error) => { __failure = { error }; }), ctx));
   if (__qr.decisions) {
     const __msgMap = new Map();
     for (const m of batch.messages) __msgMap.set(m.id, m);
@@ -1814,6 +1827,7 @@ ${envValidateCall}${remoteEnvSwap}${isrDeploymentStamp}  const userEnv = __filte
       else if (d.action === "retry") m.retry(d.delaySeconds != null ? { delaySeconds: d.delaySeconds } : undefined);
     }
   }
+  if (__failure) throw __failure.error;
   if (!__qr.ok) throw new Error("queue: Handler failed.");
 }
 

@@ -38,7 +38,7 @@ import type { HeadConfig } from './head.ts';
 import { httpExceptionMessage, isRecoverableHttpException } from './http-exception.ts';
 import { requestNonce } from './nonce.ts';
 import { withLoaderNotFoundDecision } from './not-found-context.ts';
-import { logPageError } from './page-error-log.ts';
+import { logPageError, markCauseReported } from './page-error-log.ts';
 import { requestPageErrorId } from './page-error.ts';
 import { setPageNonce } from './page-nonce.ts';
 import { recordPageRenderModules } from './render-imports.ts';
@@ -859,7 +859,7 @@ async function renderPageFailure(
       stack = options?.dev && failure instanceof Error ? failure.stack : undefined;
     }
   }
-  throw boundaryRenderFailure(lastFailure);
+  throw markCauseReported(boundaryRenderFailure(lastFailure));
 }
 
 /**
@@ -973,7 +973,7 @@ function deferredRejection(c: CloudContext, err: unknown, dev: boolean): Deferre
   if (isPageResponseError(err)) {
     return { error, ...(isRecoverableHttpException(err) && { status: err.status }) };
   }
-  logPageError(c.req.raw, 500, err, 'deferred prop failed');
+  logPageError(c.req.raw, 500, err, 'deferred prop failed', 'stream');
   return { error: dev ? error : 'Internal Server Error' };
 }
 
