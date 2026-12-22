@@ -128,16 +128,6 @@ export function openRequest<T>(
   return result;
 }
 
-/** @internal Run `fn` as a new request, and settle only once its `waitUntil()` work has. */
-export async function openRequestAndSettle<T>(fn: () => Promise<T>): Promise<T> {
-  const scope = createScope(true, undefined);
-  try {
-    return await requestScopeStorage.run(scope, fn);
-  } finally {
-    await settleBackground(scope);
-  }
-}
-
 /**
  * @internal Run `fn` as a new request, even inside another, and wait for its
  * `waitUntil()` work. Rejects with `fn`'s error, else the first background failure.

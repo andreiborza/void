@@ -1,7 +1,7 @@
-import { mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, it, onTestFinished } from 'vite-plus/test';
-import { execFileAsync, spawnAsync } from '../../../../test/child-process.ts';
+import { execFileAsync } from '../../../../test/child-process.ts';
 import {
   createIsolatedPlayground,
   killChild,
@@ -106,16 +106,6 @@ async function createApp(files: Record<string, string> = APP) {
   return { root, write };
 }
 
-/** A Node app installs `@hono/node-server` itself, and the React playground doesn't have it. */
-async function linkNodeServer(root: string) {
-  await mkdir(join(root, 'node_modules/@hono'), { recursive: true });
-  await symlink(
-    await realpath(join(REPO, 'playground/node-app/node_modules/@hono/node-server')),
-    join(root, 'node_modules/@hono/node-server'),
-    process.platform === 'win32' ? 'junction' : 'dir',
-  );
-}
-
 async function serve(root: string, script: 'dev' | 'preview') {
   const server = await startServer((port) => spawnFixtureServer(root, script, port), 20_000);
   onTestFinished(() => killChild(server.child));
@@ -209,51 +199,6 @@ it('prints a readable route error in dev in an app without pages', async () => {
   await expect.poll(() => reported('reported ')).toHaveLength(1);
   expect(output()).toMatch(/Error: route failed\n\s+at /);
   expect(output()).not.toContain('"msg"');
-}, 60_000);
-
-it('sends a failed cron job from a Node script before scheduled() rejects', async () => {
-  const { root } = await createApp({
-    'vite.config.ts':
-      "import { voidPlugin } from 'void'; export default { plugins: [voidPlugin()] };",
-    'void.config.ts': "export default { target: 'node' };",
-    'routes/index.ts': 'export const GET = () => "ok";',
-    'crons/report.ts': `import { requestLocal } from 'void';
-export const cron = '0 * * * *';
-export const run = requestLocal(() => ({ id: 'none' }));
-export default async (controller, env, ctx) => {
-  controller.noRetry();
-  ctx.waitUntil(Promise.resolve().then(() => { run.get().id = env.RUN_ID; }));
-  throw new Error('cron failed');
-};
-`,
-    'error.handler.ts': `import { run } from './crons/report.ts';
-export default async (error, context) => {
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  console.log('reported ' + JSON.stringify({ ...context, message: error.message, run: run.get().id }));
-};
-`,
-    'job.mjs': `import { scheduled } from './dist/ssr/app.js';
-await scheduled({ cron: '0 0 * * *', scheduledTime: Date.now() }).catch((error) => console.error(error.message));
-await scheduled({ cron: '0 * * * *', scheduledTime: Date.now() }).catch(() => process.exit(3));
-`,
-  });
-  await linkNodeServer(root);
-  await execFileAsync('vp', ['run', 'build'], { cwd: root, stdio: 'pipe' });
-
-  const job = await spawnAsync(process.execPath, ['job.mjs'], {
-    cwd: root,
-    encoding: 'utf8',
-    env: { ...process.env, RUN_ID: 'run-1' },
-  });
-  expect(job.status, job.stderr).toBe(3);
-  expect(job.stderr).toContain('No cron handler matches "0 0 * * *"');
-  expect(JSON.parse(job.stdout.replace('reported ', ''))).toEqual({
-    source: 'cron',
-    cron: '0 * * * *',
-    job: 'crons/report.ts',
-    message: 'cron failed',
-    run: 'run-1',
-  });
 }, 60_000);
 
 it('follows error.handler.ts while the dev server runs', async () => {

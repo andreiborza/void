@@ -1158,7 +1158,7 @@ export function voidPlugin(options?: {
         `workflows: workflows/ requires target: "cloudflare". It is not available with target: '${config.target}'.`,
       );
     }
-    // `compileNodeApp` takes only the Hono app and `scheduled` from the route table; the
+    // `compileNodeApp` imports only the Hono app from the route table; the
     // `__emailHandler` the table exports for `email/` is never invoked, so
     // without this the build succeeds and every inbound handler is dead code.
     if (hasInboundEmail) {

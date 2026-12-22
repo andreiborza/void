@@ -37,8 +37,7 @@ import { reportError } from '../error-handler.ts';
 import { VoidAssetRewriteError } from '../handler/index.ts';
 import type { CloudContext } from '../handler/index.ts';
 import { convertReturnValue } from '../handler/response.ts';
-import { waitUntil } from '../request-local.ts';
-import { getRequestScope, openRequest, openRequestAndSettle } from '../request-scope.ts';
+import { getRequestScope, openRequest } from '../request-scope.ts';
 import { ASSET_EXTENSIONS } from './assets.ts';
 import { markRouteResponse, markRuleCachePolicy } from './cache-policy-source.ts';
 import { markRouteHandler } from './pages.ts';
@@ -69,21 +68,6 @@ export { createErrorRenderer } from './errors.ts';
  */
 export function withNodeRequest<T>(fn: () => T): T {
   return getRequestScope() ? fn() : openRequest(fn, true);
-}
-
-/**
- * @internal A cron run on a Node target, where the app's own scheduler calls the exported
- * `scheduled`. A script can exit once that settles, so background work settles first. The
- * scheduler has no Worker values to pass, so the ones a job may use are filled in.
- */
-export function runNodeJob<T>(
-  run: (controller: unknown, env: unknown, ctx: unknown) => Promise<T>,
-  controller: { cron: string; scheduledTime: number },
-  env: unknown = process.env,
-  ctx: unknown = { waitUntil, passThroughOnException() {}, props: {} },
-): Promise<T> {
-  const job = () => run({ noRetry() {}, ...controller }, env, ctx);
-  return getRequestScope() ? job() : openRequestAndSettle(job);
 }
 
 /**

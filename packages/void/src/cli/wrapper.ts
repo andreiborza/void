@@ -930,8 +930,6 @@ function generateHandlersSource(root: string, features: WrapperFeatures): string
         `        throw new Error(${JSON.stringify(`Cron handler at ${label} requires a callable default export`)});`,
         '      }',
         '    })().catch((error) => {',
-        // Workers logs keep only the AggregateError's own message, not the errors in it.
-        `      console.error(${JSON.stringify(`[void] Scheduled job ${label} failed for cron `)} + JSON.stringify(controller.cron) + ":", error);`,
         `      reportError(error, { source: "cron", cron: controller.cron, job: ${JSON.stringify(label)} });`,
         '      throw error;',
         '    }));',

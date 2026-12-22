@@ -372,7 +372,7 @@ On [Node.js, Bun and Deno](../../integrations/nodejs-bun-deno.md#environment-var
 `errorId` is the id that the [error page and the log](../../guide/pages-routing/errors.md#error-reports) show.
 
 - The handler runs in the request or event that failed, so `requestLocal()` values are available. Void keeps the event alive for a promise it returns, as with `waitUntil()`, and responds without waiting for it. Code before the first `await` runs before the response, so keep it short.
-- It can't change the response, and Void still logs the error. If the handler or work it starts fails, Void only logs that.
+- It can't change the response or what Void logs. If the handler or work it starts fails, Void only logs that.
 - **Queues.** If the handler sends errors through a queue, return early for that queue: `if (context.source === 'queue' && context.queue === 'errors') return;`. Otherwise each failed batch sends a new message while the monitoring service is down.
 - On native Cloudflare, a failed queue batch ends, and is retried, only after the promise settles. Add the [`queue_consumer_no_wait_for_wait_until`](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) compatibility flag to end it right away.
 - Expected responses, such as an `HTTPException`, `c.notFound()` or a usage limit, aren't errors here. When a visitor leaves, work that uses the request's `signal` fails, and that abort only goes to the log. Other failures of the request still reach the handler. On Cloudflare, a cancelled upload does too, as `Network connection lost.`, because a binding that loses its connection can fail with the same error.

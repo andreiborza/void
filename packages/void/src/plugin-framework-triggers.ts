@@ -282,7 +282,6 @@ async function __dispatchScheduled(request, env, ctx) {
     try {
       await job.handler(controller, env, executionContext);
     } catch (error) {
-      console.error(\`[void] Scheduled job \${job.file} failed for cron "\${cron}":\`, error);
       __reportError(error, { source: "cron", cron, job: job.file });
       throw error;
     }
