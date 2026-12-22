@@ -1,10 +1,9 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { bytesToBase64 } from '../../shared/base64.ts';
 import { cfAccessHeaders } from '../../shared/cf-access.ts';
 import { getRawRuntimeEnv } from '../env/raw.ts';
 import type { RuntimeEnv } from '../env/raw.ts';
 import { UsageLimit, limitFromResponse } from '../limits/index.ts';
-import { reportStreamError } from '../stream-error.ts';
+import { trackResponseBody } from '../stream-error.ts';
 import { PROVIDER_KEY_MAP } from './types.ts';
 import type { AiProvider, AiProviderFetchInit, AiProviderOptions } from './types.ts';
 
@@ -704,8 +703,7 @@ function streamResponse(
   cancellation?: AbortSignal | null,
 ): Response {
   const reader = body.getReader();
-  // The body is read after the handler returns, outside the request's async context.
-  const inRequestScope = AsyncLocalStorage.snapshot();
+  const tracked = trackResponseBody('void/ai: the generation failed.');
   const lastBoundary = sseBoundaryScanner();
   const maxPendingBytes = 1024 * 1024;
   let pending = new Uint8Array(0);
@@ -759,6 +757,9 @@ function streamResponse(
         try {
           while (true) {
             const { done, value } = await reader.read();
+            if (tracked.cancelled) {
+              return;
+            }
             if (done) {
               flush(controller);
               controller.close();
@@ -772,6 +773,9 @@ function streamResponse(
             }
           }
         } catch (error) {
+          if (tracked.cancelled) {
+            return;
+          }
           // Once part of an oversized event is on the wire, fail the stream
           // rather than appending a terminal event inside that frame.
           if (signal?.aborted) {
@@ -780,7 +784,7 @@ function streamResponse(
           }
           const limit = classifyAiLimit(error);
           if (!limit && !cancellation?.aborted) {
-            inRequestScope(() => reportStreamError('void/ai: the generation failed.', error));
+            tracked.fail(error);
           }
           if (partialSent) {
             controller.error(error);
@@ -800,6 +804,7 @@ function streamResponse(
         }
       },
       cancel(reason) {
+        tracked.cancel();
         return reader.cancel(reason);
       },
     }),

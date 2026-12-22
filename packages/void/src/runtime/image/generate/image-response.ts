@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { reportStreamError } from '../../stream-error.ts';
+import { trackResponseBody } from '../../stream-error.ts';
+import type { TrackedResponseBody } from '../../stream-error.ts';
 import { prepareImageInput } from './input.ts';
 import { renderImage, resolveOgImageOptions } from './render-image.ts';
 import type { RenderOgImageOptions } from './render-image.ts';
@@ -43,8 +44,7 @@ export class ImageResponse<
     super(
       lazyImageBody(
         () => inRequestScope(() => renderImage(input, imageOptions)),
-        (error) =>
-          inRequestScope(() => reportStreamError('void/image: failed to render the image.', error)),
+        trackResponseBody('void/image: failed to render the image.'),
       ),
       { status, statusText, headers },
     );
@@ -53,34 +53,31 @@ export class ImageResponse<
 
 function lazyImageBody(
   render: () => Promise<Uint8Array>,
-  onError: (error: unknown) => void,
+  tracked: TrackedResponseBody,
 ): ReadableStream<Uint8Array> {
   let started = false;
-  let cancelled = false;
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        if (started || cancelled) {
+        if (started || tracked.cancelled) {
           return;
         }
         started = true;
         try {
           const image = await render();
-          if (cancelled) {
+          if (tracked.cancelled) {
             return;
           }
           controller.enqueue(image);
           controller.close();
         } catch (error) {
-          if (cancelled) {
-            return;
-          }
-          onError(error);
+          tracked.fail(error);
+          // Has no effect once the body is cancelled.
           controller.error(error);
         }
       },
       cancel() {
-        cancelled = true;
+        tracked.cancel();
       },
     },
     // The default queues a chunk before any read, starting rendering eagerly.

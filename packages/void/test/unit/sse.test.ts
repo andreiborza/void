@@ -121,7 +121,7 @@ describe('eventStream', () => {
     await expect(response.text()).rejects.toThrow('cancelled');
   });
 
-  it('reports a failed callback, but not a usage limit or a visitor who left', async () => {
+  it('reports a failed callback, but not a usage limit or work that a closed stream ended', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const handler = vi.fn();
     setErrorHandler(handler);
@@ -151,6 +151,13 @@ describe('eventStream', () => {
     );
     await left.body?.cancel();
     await expect(settled).rejects.toThrow('query cancelled');
+    await eventStream(
+      async (stream) => {
+        await stream.close();
+        stream.signal.throwIfAborted();
+      },
+      { keepAlive: false },
+    ).text();
     expect(handler).not.toHaveBeenCalled();
 
     const failure = new Error('query failed');

@@ -150,6 +150,40 @@ describe('runtime ai', () => {
     },
   );
 
+  it('stays silent when the reader cancels the response during a read', async () => {
+    vi.resetModules();
+    const { envContext } = await import('../../src/runtime/env/raw.ts');
+    const { ai } = await import('../../src/runtime/ai/index.ts');
+    const { setErrorHandler } = await import('../../src/runtime/error-handler.ts');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = vi.fn();
+    setErrorHandler(handler);
+    onTestFinished(() => setErrorHandler(null));
+    const cancelled = vi.fn();
+    const generation = new ReadableStream({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode('data: {"a":1}\n\n'));
+      },
+      cancel: cancelled,
+    });
+    await envContext.run({ AI: makeDirectAi({ run: () => generation }).AI }, async () => {
+      const response = await ai.stream('model', {});
+      const reader = response.body!.getReader();
+      await reader.read();
+      // Let the response start its next read of the generation, which then never gets a chunk.
+      await new Promise((resolve) => {
+        setTimeout(resolve);
+      });
+      await reader.cancel('stopped');
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve);
+    });
+    expect(cancelled).toHaveBeenCalledExactlyOnceWith('stopped');
+    expect(log).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('ends a provider SSE stream that fails without a cancellation with a void:error event', async () => {
     vi.resetModules();
     const { envContext } = await import('../../src/runtime/env/raw.ts');

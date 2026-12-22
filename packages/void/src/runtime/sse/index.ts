@@ -1,4 +1,4 @@
-import { reportStreamError } from '../stream-error.ts';
+import { trackResponseBody } from '../stream-error.ts';
 
 export type SseMessage = {
   data?: unknown;
@@ -110,7 +110,7 @@ export function eventStream(
   const keepAlive = normalizeKeepAlive(options.keepAlive);
   let keepAliveTimer: ReturnType<typeof setInterval> | undefined;
   let closedOnce = false;
-  let visitorLeft = false;
+  const tracked = trackResponseBody('void/sse: the eventStream() callback failed.');
   let closeResolve: () => void;
   const closed = new Promise<void>((resolve) => {
     closeResolve = resolve;
@@ -146,7 +146,7 @@ export function eventStream(
   }
 
   function abort(): void {
-    visitorLeft = true;
+    tracked.cancel();
     void fail(options.signal?.reason ?? new SseStreamClosedError());
   }
 
@@ -157,7 +157,7 @@ export function eventStream(
     try {
       await writer.write(encoder.encode(text));
     } catch {
-      visitorLeft = true;
+      tracked.cancel();
       await close();
       throw new SseStreamClosedError();
     }
@@ -176,7 +176,7 @@ export function eventStream(
   };
 
   writer.closed.catch(() => {
-    visitorLeft = true;
+    tracked.cancel();
     void close();
   });
 
@@ -198,9 +198,13 @@ export function eventStream(
         await start(stream);
         await close();
       } catch (error) {
-        // Sending to a closed stream is how the callback notices that the visitor left.
-        if (!visitorLeft && !(error instanceof SseStreamClosedError)) {
-          reportStreamError('void/sse: the eventStream() callback failed.', error);
+        // These tell the callback that the stream is closed, also after its own `close()`: a send
+        // fails, and so does work that uses `stream.signal`.
+        const endedByClose =
+          error instanceof SseStreamClosedError ||
+          (closedOnce && error instanceof Error && error.name === 'AbortError');
+        if (!endedByClose) {
+          tracked.fail(error);
         }
         await fail(error);
       }
