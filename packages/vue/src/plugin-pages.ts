@@ -283,13 +283,13 @@ function generateRendererModule(
 import { createSSRApp, h, reactive, provide, shallowRef } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createSsrRouter, idleNavigationState } from "void/pages-client";
-import { logPageError, renderPageDocument${appSetup ? ', appStateScript, requestAppSetup' : ''} } from "void/pages-server";
+import { renderPageDocument${appSetup ? ', appStateScript, requestAppSetup' : ''} } from "void/pages-server";
 import { recordRenderedModules } from "void/_pages-render";
 import { patchProps } from "@void/vue/pages-client";${appSetup ? generateSsrAppSetup(appSetup) : ''}
 
 ${generateComponentManifest(scan, pagesDir)}
 
-export async function renderPage(pageObj, assetTags, requestUrl, request) {
+export async function renderPage(pageObj, assetTags, requestUrl${appSetup ? ', request' : ''}) {
   const PageComponent = (await components[pageObj.component]()).default;
   const layoutIds = layoutTree[pageObj.component] || [];
   const layoutComponents = await Promise.all(

@@ -2,7 +2,7 @@ import { createElement, Suspense, use } from 'react';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { setErrorHandler } from '../../../void/src/runtime/error-handler.ts';
 import { DEFERRED_SHELL_DIGEST } from '../../src/runtime/deferred-shell.ts';
-import { renderReactIslandHtml, renderReactPage } from '../../src/runtime/pages-server.ts';
+import { renderReactPage } from '../../src/runtime/pages-server.ts';
 import { usePageQuery } from '../../src/runtime/use-page-query.ts';
 
 afterEach(() => {
@@ -243,29 +243,5 @@ it('does not report a streamed render that the visitor cancelled', async () => {
   await vi.waitFor(() =>
     expect(log).toHaveBeenCalledWith(expect.stringContaining('streamed render failed')),
   );
-  expect(handler).not.toHaveBeenCalled();
-});
-
-it('reports a failed boundary on an island page, and leaves a failed page to its caller', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  const handler = vi.fn();
-  setErrorHandler(handler);
-  const request = new Request('http://localhost/');
-  const failure = new Error('widget failed');
-  function Widget(): never {
-    throw failure;
-  }
-  const boundary = createElement(Suspense, { fallback: 'Loading' }, createElement(Widget));
-
-  expect(await renderReactIslandHtml(boundary, undefined, { raw: request })).toContain('Loading');
-  expect(handler).toHaveBeenCalledExactlyOnceWith(
-    failure,
-    expect.objectContaining({ source: 'request', request }),
-  );
-
-  handler.mockClear();
-  await expect(
-    renderReactIslandHtml(createElement(Widget), undefined, { raw: request }),
-  ).rejects.toBe(failure);
   expect(handler).not.toHaveBeenCalled();
 });

@@ -207,39 +207,17 @@ const ISLAND_SHELL_DONE =
 export async function renderReactIslandHtml(
   element: ReactElement,
   nonce: string | undefined,
-  request: { raw: Request },
 ): Promise<string> {
   const shellDone = new AbortController();
-  // The caller logs the error that rejects the render, so hold the others until it is known.
-  let held: Array<unknown> | undefined = [];
-  const logFailure = (error: unknown) =>
-    logPageError(request.raw, 200, error, 'island page render failed');
-  const logHeld = (rejection?: { error: unknown }) => {
-    const failures = held ?? [];
-    held = undefined;
-    failures.filter((error) => !rejection || error !== rejection.error).forEach(logFailure);
-  };
-  let stream: ReadableStream<Uint8Array>;
-  try {
-    stream = await renderToReadableStream(element, {
-      nonce: reactNonceOption(nonce),
-      signal: shellDone.signal,
-      onError(error) {
-        if (error === ISLAND_SHELL_DONE) {
-          return;
-        }
-        if (held) {
-          held.push(error);
-        } else {
-          logFailure(error);
-        }
-      },
-    });
-  } catch (error) {
-    logHeld({ error });
-    throw error;
-  }
-  logHeld();
+  const stream = await renderToReadableStream(element, {
+    nonce: reactNonceOption(nonce),
+    signal: shellDone.signal,
+    onError(error) {
+      if (error !== ISLAND_SHELL_DONE) {
+        console.error(error);
+      }
+    },
+  });
   // Unlike renderToString's `<!--$!-->` marker, an aborted boundary ships React's inline `$RT`
   // and `$RX` scripts on 19.2 and later. They carry the nonce, but an app whose own policy has
   // no nonce gets reports for them. The DOM ends up the same. `prerender` would avoid the

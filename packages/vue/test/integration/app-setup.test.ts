@@ -6,7 +6,6 @@ import {
   collectBrowserDiagnostics,
   waitForIslandsHydrated,
 } from '../../../../test/browser-helpers.ts';
-import { execFileAsync } from '../../../../test/child-process.ts';
 import {
   createIsolatedPlayground,
   killChild,
@@ -529,44 +528,3 @@ if (import.meta.env.SSR) throw new HTTPException(503, { message: 'Service paused
     await app.cleanup();
   }
 }, 45_000);
-
-it('fails the page when the app asks Vue to throw production errors', async () => {
-  const workspace = join(import.meta.dirname, '../../../..');
-  const app = await createIsolatedPlayground(workspace, 'playground/vue-pages');
-  try {
-    const config = join(app.root, 'vite.config.ts');
-    await writeFile(config, withAppSetup(await readFile(config, 'utf8'), './app-setup.ts'));
-    await writeFile(
-      join(app.root, 'app-setup.ts'),
-      `import type { App } from 'vue';
-export default function setup(app: App) {
-  app.config.throwUnhandledErrorInProduction = true;
-}`,
-    );
-    await writeFile(
-      join(app.root, 'pages/broken.vue'),
-      `<script setup>
-if (import.meta.env.SSR) throw new Error('setup failed');
-</script>
-<template><p>Unexpected success page</p></template>`,
-    );
-    // The test runner's NODE_ENV would select Vue's development build, which always throws.
-    const production = { NODE_ENV: 'production' };
-    await execFileAsync('vp', ['run', 'build'], {
-      cwd: app.root,
-      env: { ...process.env, ...production },
-    });
-    const server = await startServer(
-      (port) => spawnFixtureServer(app.root, 'preview', port, production),
-      20_000,
-    );
-    try {
-      const response = await fetch(`${server.base}/broken`);
-      expect(response.status).toBe(500);
-    } finally {
-      await killChild(server.child);
-    }
-  } finally {
-    await app.cleanup();
-  }
-}, 60_000);
